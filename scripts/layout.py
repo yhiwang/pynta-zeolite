@@ -93,6 +93,10 @@ DFT_SPLIT = "split.csv"               # DFT_sp/training/: one row per structure,
 MACE_FT = "MACE_ft"                   # <framework folder>/MACE_ft/model_<k>/: the fine-tune run of one model
 ROUND_MODELS = "models"               # <framework folder>/models/model_<k>.model: the fine-tuned models a
                                       # round runs with, round1 and later (round_model)
+MODEL_CHECK = "model_check"           # <framework folder>/model_check/<name>/: one mace_ft/03 job; <name> is
+                                      # CHECK_TEST or <i>_rxn (the pool of one reaction)
+CHECK_TEST = "test"                   # model_check/test/: the test set of the round before
+CHECK_TABLE = "check.csv"             # model_check/<name>/: one row per structure, the spread of the models
 TS_COLLECT_STATES = {"initial": "initial.xyz", "ts": "ts.xyz", "final": "final.xyz"}  # DFT_TS/.../<stem>/ (step 7)
 TS_COLLECT_INFO = "ts_info.json"      # DFT_TS/.../<stem>/: reaction, site, bonds, NEB quality, MACE energies
 TS_COLLECT_CSV = "ts_collected.csv"   # DFT_TS/: one row per collected TS, with the ranking

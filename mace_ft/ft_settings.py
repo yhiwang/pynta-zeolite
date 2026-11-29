@@ -43,3 +43,11 @@ FT_DTYPE = "float32"            # float64 is MACE's default, but these GPUs are 
 FT_SEED = 123
 
 FT_SLURM_TIME = "24:00:00"
+
+CHECK_TARGET = "test"          # "test": the test set of the round before settings.ROUND. It has DFT
+                               # values, so the spread of the models can be compared with the real error.
+                               # "pool": the pool of settings.ROUND (dft/01), one job per reaction
+CHECK_SUBMIT = True           # False: write job.sh only (dry run)
+CHECK_SLURM_CORES = 4
+CHECK_SLURM_MEMORY = "16G"
+CHECK_SLURM_TIME = "02:00:00"  # the test set takes minutes; give a pool more time
