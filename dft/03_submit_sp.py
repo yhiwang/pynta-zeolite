@@ -167,10 +167,10 @@ def parse_args(argv):
     return RESUBMIT_FLAG in argv
 
 
-def main():
+def main(folder=layout.DFT_SP):
     resubmit = parse_args(sys.argv[1:])
     dft_sp = os.path.join(layout.framework_dir(settings.MODEL, settings.ROUND, settings.FRAMEWORK),
-                          layout.DFT_SP)
+                          folder)
     if not os.path.isdir(dft_sp):
         sys.exit("%s not found -- run dft/01 and dft/02_select_configs.py first" % dft_sp)
     potpaw = os.path.join(machine.VASP_PP_PATH, "potpaw_PBE")

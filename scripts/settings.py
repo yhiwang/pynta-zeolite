@@ -35,7 +35,7 @@ MODELS = {
     "omat0": {"round0": {"file": "mace-omat-0-medium.model", "head": None, "d3": True}},
     "mh1": {"round0": {"file": "mace-mh-1.model", "head": "omat_pbe", "d3": True}},
 }
-MODEL = "omat0"         # the current model: edit this line per submission
+MODEL = "mpa0"         # the current model: edit this line per submission
 
 # every framework and its sites: T labels ("T4") for a single Al, or pair
 # names from the table step 0 prints ("T2-T4_5.65") for two Al
@@ -45,7 +45,7 @@ FRAMEWORKS = {
 }
 FRAMEWORK = "MOR"      # the current framework: edit this line per submission
 
-ROUND = "round0"       # the sampling -> DFT -> fine-tune round
+ROUND = "round2"       # the sampling -> DFT -> fine-tune round
 PIPELINE_MODEL = 1     # round1 and later: the model that runs the steps (models/model_<k>.model in the round folder)
 REACTIONS = "reaction.yaml"
 
@@ -187,8 +187,8 @@ TS_SELLA_SLURM_TIME = "03:00:00"
 # initial.xyz / ts.xyz / final.xyz in NEB/.../<stem>/)
 # --------------------------------------------------------------------------
 
-NEB_IMAGES_BEFORE = 2           # images between the initial state and the TS
-NEB_IMAGES_AFTER = 2            # images between the TS and the final state
+NEB_IMAGES_BEFORE = 10           # images between the initial state and the TS
+NEB_IMAGES_AFTER = 10            # images between the TS and the final state
                                 # (band = IS + before + TS + after + FS)
 NEB_INTERPOLATION = "idpp"      # "idpp" or "linear", for each half-band
 NEB_FREE_RADIUS = TS_HARMONIC_FRAMEWORK_RADIUS   # A, framework atoms this close to
@@ -226,7 +226,7 @@ NEB_TS_BOND = 0.25              # A, every reacting bond at the top must also be
 NEB_MIN_DEPTH = 0.05            # eV, an interior image this far below both
                                 # neighbours is an intermediate minimum
 NEB_SLURM_CORES = 4
-NEB_SLURM_TIME = "12:00:00"
+NEB_SLURM_TIME = "48:00:00"
 
 # --------------------------------------------------------------------------
 # step 7: collect the NEB TSs for DFT (login node, submits nothing)

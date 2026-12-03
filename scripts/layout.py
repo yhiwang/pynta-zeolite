@@ -90,6 +90,8 @@ DFT_TEST = "test.extxyz"              # DFT_sp/training/: the test set, the same
 DFT_TRAIN = "train.extxyz"            # DFT_sp/training/model_<k>/: the train set, with the isolated atoms
 DFT_VALID = "valid.extxyz"            # DFT_sp/training/model_<k>/: the valid set
 DFT_SPLIT = "split.csv"               # DFT_sp/training/: one row per structure, its set in each model
+DFT_NEB_BEST = "DFT_neb_best"         # <framework folder>/DFT_neb_best/: the best NEB band of each reaction (dft/06), single points by dft/07
+DFT_NEB_BEST_TABLE = "best_neb.csv"   # DFT_neb_best/: one row per reaction, the band dft/06 took
 MACE_FT = "MACE_ft"                   # <framework folder>/MACE_ft/model_<k>/: the fine-tune run of one model
 ROUND_MODELS = "models"               # <framework folder>/models/model_<k>.model: the fine-tuned models a
                                       # round runs with, round1 and later (round_model)

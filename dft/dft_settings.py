@@ -109,7 +109,7 @@ ATOM_SLURM_TIME = "02:00:00"
 # dft step 4: training set from the finished single points
 # --------------------------------------------------------------------------
 
-TRAIN_MODELS = 2                # how many models to train on this round: model_1 .. model_<N>
+TRAIN_MODELS = 1                # how many models to train on this round: model_1 .. model_<N>
 TRAIN_TEST_FRACTION = 0.1       # share of all structures in the test set (the same for every model)
 TRAIN_VALID_FRACTION = 0.1      # share of all structures each model holds out as valid
                                 # (a different draw for each model); the rest is train
