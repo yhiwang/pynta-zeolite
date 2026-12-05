@@ -41,12 +41,14 @@ if MACHINE == "hive":
     VASP_GPU_THREADS = "SET_ME"
 elif MACHINE == "perlmutter":
     PYTHON = "/global/common/software/m3548/ivan1007/envs/pyntaz-slim/bin/python"
-    CPU_ACCOUNT = "m3548"
+    # CPU_ACCOUNT = "m3548"
+    CPU_ACCOUNT = "m4605"
     CPU_PARTITION = ""
     CPU_QOS = "shared"
     CPU_CONSTRAINT = "cpu"
     CPU_EXTRA = []
-    GPU_ACCOUNT = "m3548_g"     # NERSC GPU jobs use the project's _g account
+    # GPU_ACCOUNT = "m3548_g"     # NERSC GPU jobs use the project's _g account
+    GPU_ACCOUNT = "m4605_g"     # NERSC GPU jobs use the project's _g account
     GPU_PARTITION = ""
     GPU_QOS = "shared"          # NERSC: jobs with 1 or 2 GPUs use the shared QOS
     GPU_CONSTRAINT = "gpu"

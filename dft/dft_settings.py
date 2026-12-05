@@ -43,9 +43,9 @@ SELECT_SAME = 1e-6              # SOAP distance below which a structure is a cop
 SP_SUBMIT = True               # False: write the inputs + job.sh only (dry run)
 SP_LIMIT = None                 # submit at most this many new configs per run;
                                 # set 2-3 for a timing test first
-SP_LANES = 6                    # at most this many jobs running at a time (6 x 32 = 192 cores)
+SP_LANES = None                    # at most this many jobs running at a time (6 x 32 = 192 cores)
 
-DFT_DEVICE = "cpu"              # "cpu" or "gpu": the VASP build dft/02 runs; the values of
+DFT_DEVICE = "gpu"              # "cpu" or "gpu": the VASP build dft/02 runs; the values of
                                 # both are in scripts/machine.py. dft/03 is always CPU
 if DFT_DEVICE not in ("cpu", "gpu"):
     sys.exit('dft_settings.py: DFT_DEVICE = %r is not "cpu" or "gpu"' % DFT_DEVICE)

@@ -54,7 +54,7 @@ sys.path.insert(0, os.path.join(_common.REPO, "dft"))
 from vasp_io import finished, read_dft, scf_converged  # noqa: E402
 
 MODEL = "mpa0"                  # the run to plot: runs/<MODEL>/<ROUND>/<FRAMEWORK>/DFT_sp
-ROUND = "round0"
+ROUND = "round1"
 FRAMEWORK = "MOR"
 
 FIGURE = "mace_vs_dft_parity.png"
