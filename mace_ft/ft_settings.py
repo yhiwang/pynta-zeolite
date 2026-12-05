@@ -28,7 +28,7 @@ FT_STAGE_TWO = False
 FT_STAGE_TWO_ENERGY_WEIGHT = 10.0
 FT_STAGE_TWO_FORCES_WEIGHT = 10.0
 
-FT_EPOCHS = 40                  # each epoch also replays the MP structures
+FT_EPOCHS = 80                  # each epoch also replays the MP structures
 FT_STAGE_TWO_START = 40         # epoch at which stage two starts
 FT_BATCH_SIZE = 4
 FT_NUM_SAMPLES_PT = None        # MP replay size: None = every config that passes the filter;
@@ -42,7 +42,7 @@ FT_DTYPE = "float32"            # float64 is MACE's default, but these GPUs are 
                                 # in double precision; float32 is fine for training
 FT_SEED = 123
 
-FT_SLURM_TIME = "24:00:00"
+FT_SLURM_TIME = "06:00:00"
 
 CHECK_TARGET = "test"          # "test": the test set of the round before settings.ROUND. It has DFT
                                # values, so the spread of the models can be compared with the real error.
