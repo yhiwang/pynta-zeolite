@@ -111,10 +111,11 @@ def job_name(relative):
     return "sp_R%s_%s_p%s_%s" % (rxn.split("_")[0], site, pair.split("_")[-1], name)
 
 
-def write_inputs(folder, relative, lane=None):
+def write_inputs(folder, relative, lane=None, name=None):
     """VASP inputs + job.sh, unless the inputs are already there. With a
     ``lane`` the job is named sp_lane<NN> and waits for the previous job of
-    that name (--dependency=singleton), so at most SP_LANES run at once."""
+    that name (--dependency=singleton), so at most SP_LANES run at once.
+    Without a lane the job is named ``name``, or job_name(relative)."""
     from ase.calculators.vasp import Vasp
     gpu = ds.DFT_DEVICE == "gpu"
     if not all(os.path.isfile(os.path.join(folder, name)) for name in VASP_INPUTS):
@@ -122,7 +123,10 @@ def write_inputs(folder, relative, lane=None):
         atoms.pbc = True
         params = dict(ds.SP_VASP, **ds.GPU_VASP_CHANGES) if gpu else ds.SP_VASP
         Vasp(directory=folder, **params).write_input(atoms)
-    name = job_name(relative) if lane is None else "sp_lane%02d" % lane
+    if lane is not None:
+        name = "sp_lane%02d" % lane
+    elif name is None:
+        name = job_name(relative)
     if gpu:                 # one GPU, one MPI rank, threads on the CPUs of the job
         header = machine.sbatch_header(machine.GPU_CPUS, machine.GPU_MEMORY,
                                        ds.SP_SLURM_TIME, name=name, gpu=True)
@@ -167,20 +171,34 @@ def parse_args(argv):
     return RESUBMIT_FLAG in argv
 
 
+def check_potcars():
+    """Stop when the POTCAR folder is missing; tell ASE where it is."""
+    potpaw = os.path.join(machine.VASP_PP_PATH, "potpaw_PBE")
+    if not os.path.isdir(potpaw):
+        sys.exit("no POTCARs at %s -- link the lab set there first" % potpaw)
+    os.environ["VASP_PP_PATH"] = machine.VASP_PP_PATH
+
+
 def main(folder=layout.DFT_SP):
     resubmit = parse_args(sys.argv[1:])
     dft_sp = os.path.join(layout.framework_dir(settings.MODEL, settings.ROUND, settings.FRAMEWORK),
                           folder)
     if not os.path.isdir(dft_sp):
         sys.exit("%s not found -- run dft/01 and dft/02_select_configs.py first" % dft_sp)
-    potpaw = os.path.join(machine.VASP_PP_PATH, "potpaw_PBE")
-    if not os.path.isdir(potpaw):
-        sys.exit("no POTCARs at %s -- link the lab set there first" % potpaw)
-    os.environ["VASP_PP_PATH"] = machine.VASP_PP_PATH
+    check_potcars()
 
     configs = config_folders(dft_sp)
     if not configs:
         sys.exit("no %s under %s" % (layout.DFT_CONFIG, dft_sp))
+    process(configs, resubmit)
+
+
+def process(configs, resubmit, names=None):
+    """Submit and report the single points of ``configs``, [(relative, folder)]
+    with a config.extxyz in every folder. ``relative`` names the config in the
+    report; the job name is names[relative], or job_name(relative) without
+    ``names``. Call check_potcars() first. scripts/08_submit_ts_sp.py uses
+    this for the structures of DFT_TS/."""
     in_queue = queued_ids()
     if resubmit and in_queue is None:
         print("squeue unavailable: cannot tell failed from queued, nothing is resubmitted")
@@ -210,7 +228,8 @@ def main(folder=layout.DFT_SP):
         if previous is not None and ds.SP_SUBMIT:
             clear_failed(folder)
         lanes = getattr(ds, "SP_LANES", None)
-        write_inputs(folder, relative, None if not lanes else n_new % lanes)
+        write_inputs(folder, relative, None if not lanes else n_new % lanes,
+                     name=None if names is None else names[relative])
         n_new += 1
         again = previous is not None
         if ds.SP_SUBMIT:

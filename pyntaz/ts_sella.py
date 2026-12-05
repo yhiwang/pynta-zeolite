@@ -101,7 +101,7 @@ def frequency_check(atoms, free, bonds, name, delta=VIB_DELTA, imag_cutoff=IMAG_
     cache directory; it is deleted first, because ASE reuses cached
     displacements and stale ones give wrong modes. With ``resume`` the cache
     of an earlier run on the same geometry is kept instead, and only the
-    empty files of displacements that never finished are removed (step 10:
+    empty files of displacements that never finished are removed (step 11:
     a DFT job that ran out of time). Writes the first mode as
     ``<name>.0.traj`` for ase gui.
 

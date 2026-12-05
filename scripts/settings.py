@@ -82,7 +82,7 @@ BIDENTATE_MAX_SPAN = 3.5        # A, longest O-O distance that counts as a site 
 SITE_RULE = "all"
 
 # --------------------------------------------------------------------------
-# shared by the job steps: the dry-run switch (steps 3, 4, 6, 8 and 10),
+# shared by the job steps: the dry-run switch (steps 3, 4, 6, 9 and 11),
 # the MACE model and the memory of a MACE job (steps 3, 4 and 6)
 # --------------------------------------------------------------------------
 
@@ -229,18 +229,38 @@ NEB_SLURM_CORES = 4
 NEB_SLURM_TIME = "48:00:00"
 
 # --------------------------------------------------------------------------
-# step 7: collect the NEB TSs for DFT (login node, submits nothing)
+# step 7: collect the NEB TSs (with their initial and final state) of every
+# site of FRAMEWORK for DFT, into runs/<MODEL>/<ROUND>/<FRAMEWORK>/DFT_TS/
+# (login node, submits nothing)
 # --------------------------------------------------------------------------
 
-TS_COLLECT_VERDICTS = ("connected", "different_ts")   # neb_result.json verdicts to collect
+TS_COLLECT_VERDICTS = ("connected", "different_ts")   # neb_result.json verdicts of a good band
+TS_COLLECT_SELECT = "best_each_site"   # which good bands are collected:
+                                #   "all"                every good band
+                                #   "best_each_site"     the best band of each reaction on each
+                                #                        site: the lowest TS energy (E_TS)
+                                #   "best_of_all_sites"  the best band of each reaction from all
+                                #                        the sites: of the best_each_site bands, the
+                                #                        lowest Ea_fwd (E_TS - E_IS of the same band)
 TS_COLLECT_REACTIONS = None     # None: every reaction in NEB/; or e.g. [0, 3]
 TS_DUPLICATE_RMSD = 0.1         # A, adsorbate RMSD below which two TSs of a reaction ...
 TS_DUPLICATE_ENERGY = 0.02      # eV, ... and energy gap below which they are the same TS
 
 # --------------------------------------------------------------------------
-# step 8: DFT Sella on the TSs step 7 collected (one SLURM job per TS;
-# VASP settings, module, POTCARs, account, partition, cores and memory from
-# dft/dft_settings.py, so the energies match the training data)
+# step 8: DFT single points on the structures step 7 collected, at the MACE
+# geometries (one SLURM job per structure, in <TS folder>/sp/<state>/). The
+# VASP values, DFT_DEVICE, SP_SUBMIT, SP_LIMIT, SP_LANES and the SLURM values
+# are those of dft/03 in dft/dft_settings.py, so the energies match the
+# training data
+# --------------------------------------------------------------------------
+
+TS_SP_STATES = ("initial", "ts", "final")   # which structures of each collected TS
+
+# --------------------------------------------------------------------------
+# step 9: DFT Sella on the TSs step 7 collected (one SLURM job per TS, in
+# <TS folder>/dft_sella/; VASP settings, DFT_DEVICE, module, POTCARs, account,
+# partition, cores and memory from dft/dft_settings.py and machine.py, so the
+# energies match the training data)
 # --------------------------------------------------------------------------
 
 DFT_SELLA_FMAX = 0.05           # eV/A, converged when every free atom is below this
@@ -252,16 +272,17 @@ DFT_SELLA_LANES = 8             # at most this many running at once (None: no li
 DFT_SELLA_SLURM_TIME = "24:00:00"   # a job that runs out continues with --resume
 
 # --------------------------------------------------------------------------
-# step 9: collect the converged DFT Sella TSs into quasi_irc/ (login node,
+# step 10: collect the converged DFT Sella TSs into quasi_irc/ (login node,
 # submits nothing; no settings)
-# step 10: DFT vibrations at those TSs: the adsorbate, the site Al and its
-# four O vibrate (one SLURM job per TS; module, POTCARs, account, partition,
-# cores and memory as in step 8)
+# step 11: DFT vibrations at those TSs: the atoms in "vib" of ts_info.json
+# vibrate, the adsorbate and the seated oxygens (one SLURM job per TS;
+# DFT_DEVICE, module, POTCARs, account, partition, cores and memory as in
+# step 9)
 # --------------------------------------------------------------------------
 
 DFT_VIB_DELTA = 0.02            # A, finite-difference step (as in the lab's IBRION=5 runs)
 DFT_VIB_IMAG_CUTOFF = TS_SELLA_IMAG_CUTOFF   # cm-1, smaller imaginary modes count as noise
-DFT_VIB_VASP_CHANGES = dict(lwave=True)   # on top of SP_VASP, the settings step 8 found
+DFT_VIB_VASP_CHANGES = dict(lwave=True)   # on top of SP_VASP, the settings step 9 found
                                 # the TS with: each displacement starts from the last WAVECAR
 DFT_VIB_KEEP_WAVECAR = False    # False: job.sh deletes WAVECAR and the other big VASP files
                                 # after every job, finished or failed (not after a time-out)

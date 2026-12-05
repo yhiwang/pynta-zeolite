@@ -1,20 +1,22 @@
 #!/usr/bin/env python
-"""Step 9 -- collect every converged DFT Sella TS (step 8) into its own
-quasi_irc/ folder, where step 10 (vibrations) and step 11 (quasi-IRC) run.
+"""Step 10 -- collect every converged DFT Sella TS (step 9) into its own
+quasi_irc/ folder, where step 11 (vibrations) and step 12 (quasi-IRC) run.
 Submits nothing; runs on the login node.
 
-    python scripts/09_collect_quasi_irc.py
+    python scripts/10_collect_quasi_irc.py
 
-Which TSs: every row of DFT_TS/ts_collected.csv whose dft_sella/result.json
-says converged. Per TS, only what the next steps need:
+Which TSs: every row of DFT_TS/ts_collected.csv (all sites of the framework)
+whose dft_sella/result.json says converged. Per TS, only what the next steps
+need. With F = runs/<MODEL>/<ROUND>/<FRAMEWORK> and
+T = F/DFT_TS/<site>/<i>_rxn/pair_<k>/<stem>:
 
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/quasi_irc/start.xyz      copy of dft_sella/ts_dft.xyz
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/quasi_irc/ts_info.json   copy of step 7's ts_info.json
+    T/quasi_irc/start.xyz      copy of dft_sella/ts_dft.xyz
+    T/quasi_irc/ts_info.json   copy of step 7's ts_info.json
 
 Every row reports one of:
 
     collected       start.xyz and ts_info.json written
-    kept            quasi_irc/vib/job.id present (a step 10 job was submitted):
+    kept            quasi_irc/vib/job.id present (a step 11 job was submitted):
                     the folder is never rewritten
     not converged   result.json says not_converged
     no result       no dft_sella/result.json (not submitted, running or stopped)
@@ -23,7 +25,7 @@ Every folder without a vib/job.id is written fresh on every run, so rerunning
 after more DFT Sella jobs converge adds them. Folders of TSs that no longer
 pass are left alone.
 
-Needs in scripts/layout.py: QUASI_IRC_DIR, DFT_VIB_DIR, TS_COLLECT_CSV,
+Needs in scripts/layout.py: DFT_TS, QUASI_IRC_DIR, DFT_VIB_DIR, TS_COLLECT_CSV,
 TS_COLLECT_INFO, DFT_SELLA_DIR, DFT_SELLA_STRUCTURE.
 """
 
@@ -38,8 +40,8 @@ import _common  # noqa: F401
 import layout
 import settings
 
-REQUIRED_LAYOUT = ("QUASI_IRC_DIR", "DFT_VIB_DIR", "TS_COLLECT_CSV", "TS_COLLECT_INFO",
-                   "DFT_SELLA_DIR", "DFT_SELLA_STRUCTURE")
+REQUIRED_LAYOUT = ("DFT_TS", "QUASI_IRC_DIR", "DFT_VIB_DIR", "TS_COLLECT_CSV",
+                   "TS_COLLECT_INFO", "DFT_SELLA_DIR", "DFT_SELLA_STRUCTURE")
 
 
 def check_setup():
@@ -51,8 +53,9 @@ def check_setup():
 
 def main():
     check_setup()
-    run = layout.RunLayout(settings.RUN_DIR)
-    table = os.path.join(run.dft_ts, layout.TS_COLLECT_CSV)
+    dft_ts = os.path.join(layout.framework_dir(settings.MODEL, settings.ROUND,
+                                               settings.FRAMEWORK), layout.DFT_TS)
+    table = os.path.join(dft_ts, layout.TS_COLLECT_CSV)
     if not os.path.isfile(table):
         sys.exit("%s not found -- run scripts/07_collect_ts.py first" % table)
     with open(table) as handle:
@@ -65,10 +68,10 @@ def main():
     for index in sorted(by_reaction):
         print("R%-3d %s" % (index, by_reaction[index][0]["reaction_name"]))
         for row in by_reaction[index]:
-            ts_dir = os.path.join(run.dft_ts, row["id"])
+            ts_dir = os.path.join(dft_ts, row["id"])
             sella_dir = os.path.join(ts_dir, layout.DFT_SELLA_DIR)
             target = os.path.join(ts_dir, layout.QUASI_IRC_DIR)
-            label = "%-52s" % row["id"]
+            label = "%-58s" % row["id"]
             result_path = os.path.join(sella_dir, layout.TS_SELLA_RESULT)
             if not os.path.isfile(result_path):
                 status["no result"] += 1
@@ -82,7 +85,7 @@ def main():
                 continue
             if os.path.isfile(os.path.join(target, layout.DFT_VIB_DIR, layout.JOB_ID)):
                 status["kept"] += 1
-                print("  kept           %s  (step 10 job submitted)" % label)
+                print("  kept           %s  (step 11 job submitted)" % label)
                 continue
             os.makedirs(target, exist_ok=True)
             shutil.copy2(os.path.join(sella_dir, layout.DFT_SELLA_STRUCTURE),

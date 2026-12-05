@@ -99,18 +99,21 @@ MODEL_CHECK = "model_check"           # <framework folder>/model_check/<name>/: 
                                       # CHECK_TEST or <i>_rxn (the pool of one reaction)
 CHECK_TEST = "test"                   # model_check/test/: the test set of the round before
 CHECK_TABLE = "check.csv"             # model_check/<name>/: one row per structure, the spread of the models
+DFT_TS = "DFT_TS"                     # <framework folder>/DFT_TS/<site>/<i>_rxn/pair_<k>/<stem>/: the TSs step 7 collected, all sites
 TS_COLLECT_STATES = {"initial": "initial.xyz", "ts": "ts.xyz", "final": "final.xyz"}  # DFT_TS/.../<stem>/ (step 7)
-TS_COLLECT_INFO = "ts_info.json"      # DFT_TS/.../<stem>/: reaction, site, bonds, NEB quality, MACE energies
+TS_COLLECT_INFO = "ts_info.json"      # DFT_TS/.../<stem>/: reaction, site, bonds, free and vibrating atoms, NEB quality, MACE energies
 TS_COLLECT_CSV = "ts_collected.csv"   # DFT_TS/: one row per collected TS, with the ranking
-DFT_SELLA_DIR = "dft_sella"            # DFT_TS/.../<stem>/dft_sella/: the step 8 job runs here
+TS_COLLECT_TABLE = "ts_table.csv"     # DFT_TS/: reactions x sites, Ea_fwd of the collected TS with the lowest E_TS
+TS_SP_DIR = "sp"                      # DFT_TS/.../<stem>/sp/<state>/: the single point of one structure (step 8)
+DFT_SELLA_DIR = "dft_sella"            # DFT_TS/.../<stem>/dft_sella/: the step 9 job runs here
 DFT_SELLA_STRUCTURE = "ts_dft.xyz"     # DFT_TS/.../<stem>/dft_sella/: where Sella stopped, DFT energy + forces
 DFT_SELLA_VASP = "vasp"                # DFT_TS/.../<stem>/dft_sella/vasp/: VASP's files, WAVECAR between steps
 DFT_SELLA_PROGRESS = "progress.json"   # DFT_TS/.../<stem>/dft_sella/: steps so far + last accepted geometry
-QUASI_IRC_DIR = "quasi_irc"           # DFT_TS/.../<stem>/quasi_irc/: start.xyz + ts_info.json (step 9); steps 10-11 run in its subfolders
-DFT_VIB_DIR = "vib"                   # DFT_TS/.../<stem>/quasi_irc/vib/: the step 10 job runs here
+QUASI_IRC_DIR = "quasi_irc"           # DFT_TS/.../<stem>/quasi_irc/: start.xyz + ts_info.json (step 10); steps 11-12 run in its subfolders
+DFT_VIB_DIR = "vib"                   # DFT_TS/.../<stem>/quasi_irc/vib/: the step 11 job runs here
 DFT_VIB_CACHE = "displacements"       # quasi_irc/vib/displacements/: ASE's forces, one file per displacement (kept for --resume)
 DFT_VIB_VASP = "vasp"                 # quasi_irc/vib/vasp/: VASP's files, WAVECAR between displacements
-DFT_VIB_MODE = "mode.xyz"             # quasi_irc/vib/: start.xyz + the first mode as the per-atom array "mode" (step 11)
+DFT_VIB_MODE = "mode.xyz"             # quasi_irc/vib/: start.xyz + the first mode as the per-atom array "mode" (step 12)
 DFT_VIB_BULKY = ("WAVECAR", "CHG", "CHGCAR", "vasprun.xml", "vaspout.h5", "DOSCAR",
                  "EIGENVAL", "PROCAR", "XDATCAR", "PCDAT")   # quasi_irc/vib/vasp/: the big VASP files,
                                        # deleted after every job unless settings.DFT_VIB_KEEP_WAVECAR

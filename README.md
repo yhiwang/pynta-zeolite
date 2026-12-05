@@ -133,7 +133,7 @@ pynta-zeolite/
 ├── scripts/              one script per step, run in order
 │   ├── settings.py       EVERY setting for a run: framework, sites, thresholds, model, SLURM
 │   ├── layout.py         the only file that knows the run-directory layout
-│   ├── 00_build_framework.py ... 10_submit_dft_vib.py
+│   ├── 00_build_framework.py ... 11_submit_dft_vib.py
 │   └── workers and helpers: harmonic_one.py, ts_sella_one.py, neb_one.py,
 │                dft_sella_one.py, dft_vib_one.py (run inside SLURM jobs),
 │                machine.py, archive_round.py

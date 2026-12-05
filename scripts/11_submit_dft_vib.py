@@ -1,17 +1,18 @@
 #!/usr/bin/env python
-"""Step 10 -- one DFT vibration job per TS that step 9 collected: the
-adsorbate, the site Al and its four O vibrate (see scripts/dft_vib_one.py).
+"""Step 11 -- one DFT vibration job per TS that step 10 collected: the atoms
+in "vib" of ts_info.json vibrate, the adsorbate and the seated oxygens (see
+scripts/dft_vib_one.py).
 
-    python scripts/10_submit_dft_vib.py            # submit new ones, report the rest
-    python scripts/10_submit_dft_vib.py --resume   # ... and resubmit the stopped ones
+    python scripts/11_submit_dft_vib.py            # submit new ones, report the rest
+    python scripts/11_submit_dft_vib.py --resume   # ... and resubmit the stopped ones
 
-Which TSs: every row of DFT_TS/ts_collected.csv with a quasi_irc/start.xyz
-(step 9 does the choosing). Rerun step 9 first if more DFT Sella jobs
-converged.
+Which TSs: every row of DFT_TS/ts_collected.csv (all sites of the framework)
+with a quasi_irc/start.xyz (step 10 does the choosing). Rerun step 10 first
+if more DFT Sella jobs converged. With F = runs/<MODEL>/<ROUND>/<FRAMEWORK>
+and T = F/DFT_TS/<site>/<i>_rxn/pair_<k>/<stem>:
 
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/quasi_irc/vib/job.sh   runs dft_vib_one.py
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/quasi_irc/vib/job.id   the SLURM id; step 9
-                                                                    never rewrites a TS with it
+    T/quasi_irc/vib/job.sh   runs dft_vib_one.py
+    T/quasi_irc/vib/job.id   the SLURM id; step 10 never rewrites a TS with it
     ... and the worker's displacements/, displacements.0.traj, mode.xyz, vasp/,
     result.json there
 
@@ -28,7 +29,9 @@ Every collected TS reports one of:
 
 VASP settings, binary, ranks and memory come from dft/dft_settings.py (SP_VASP
 + DFT_VIB_VASP_CHANGES), and the module, launch, POTCARs, account and
-partition from scripts/machine.py, as in step 8. Disk: each running job
+partition from scripts/machine.py, as in step 9; DFT_DEVICE in
+dft/dft_settings.py picks the CPU or the GPU build of VASP in the same way
+(a one-GPU job, with GPU_VASP_CHANGES added). Disk: each running job
 keeps a WAVECAR in vasp/. job.sh deletes the big VASP files
 (layout.DFT_VIB_BULKY) after every exit, finished or failed, unless
 DFT_VIB_KEEP_WAVECAR; a job killed at the time limit keeps them for --resume.
@@ -62,7 +65,7 @@ WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dft_vib_one.p
 RESUME_FLAG = "--resume"
 REQUIRED_SETTINGS = ("DFT_VIB_DELTA", "DFT_VIB_IMAG_CUTOFF", "DFT_VIB_VASP_CHANGES",
                      "DFT_VIB_KEEP_WAVECAR", "DFT_VIB_LANES", "DFT_VIB_SLURM_TIME")
-REQUIRED_LAYOUT = ("QUASI_IRC_DIR", "DFT_VIB_DIR", "DFT_VIB_CACHE", "DFT_VIB_VASP",
+REQUIRED_LAYOUT = ("DFT_TS", "QUASI_IRC_DIR", "DFT_VIB_DIR", "DFT_VIB_CACHE", "DFT_VIB_VASP",
                    "DFT_VIB_MODE", "DFT_VIB_BULKY", "TS_COLLECT_CSV", "TS_COLLECT_INFO")
 
 JOB_TEMPLATE = """#!/bin/bash
@@ -70,8 +73,7 @@ JOB_TEMPLATE = """#!/bin/bash
 #SBATCH --no-requeue
 %(dependency)s
 %(setup)s
-export OMP_NUM_THREADS=1
-export MKL_NUM_THREADS=1
+%(threads)s
 export PYTHONPATH=%(repo)s:$PYTHONPATH
 export VASP_PP_PATH=%(pp)s
 export ASE_VASP_COMMAND="%(launch)s %(binary)s"
@@ -114,14 +116,22 @@ def job_script(name, lane=None):
     the worker exits, finished or failed."""
     if lane is not None:
         name = "dv_lane%02d" % lane
-    return JOB_TEMPLATE % {"header": machine.sbatch_header(
-                               machine.VASP_CPUS_PER_RANK, ds.SP_SLURM_MEMORY,
-                               settings.DFT_VIB_SLURM_TIME, name=name,
-                               tasks=ds.SP_SLURM_TASKS),
+    if ds.DFT_DEVICE == "gpu":      # one GPU, one MPI rank, threads on the CPUs of the job
+        header = machine.sbatch_header(machine.GPU_CPUS, machine.GPU_MEMORY,
+                                       settings.DFT_VIB_SLURM_TIME, name=name, gpu=True)
+        setup, launch = machine.VASP_GPU_SETUP, machine.VASP_GPU_LAUNCH
+        threads = "export OMP_NUM_THREADS=%s" % machine.VASP_GPU_THREADS
+    else:
+        header = machine.sbatch_header(machine.VASP_CPUS_PER_RANK, ds.SP_SLURM_MEMORY,
+                                       settings.DFT_VIB_SLURM_TIME, name=name,
+                                       tasks=ds.SP_SLURM_TASKS)
+        setup, launch = machine.VASP_SETUP, machine.VASP_LAUNCH
+        threads = "export OMP_NUM_THREADS=1\nexport MKL_NUM_THREADS=1"
+    return JOB_TEMPLATE % {"header": header,
                            "dependency": "" if lane is None
                            else "#SBATCH --dependency=singleton\n",
-                           "setup": "\n".join(machine.VASP_SETUP),
-                           "launch": machine.VASP_LAUNCH, "binary": ds.VASP_BINARY,
+                           "setup": "\n".join(setup), "threads": threads,
+                           "launch": launch, "binary": ds.VASP_BINARY,
                            "pp": machine.VASP_PP_PATH, "repo": _common.REPO,
                            "python": machine.PYTHON, "worker": WORKER,
                            "start": os.path.join(os.pardir, layout.TS_START),
@@ -132,8 +142,8 @@ def job_script(name, lane=None):
 
 
 def job_name(row):
-    """dv_R1_p02 -- short enough for squeue."""
-    return "dv_R%s_p%s" % (row["reaction"], row["pair"].split("_")[-1])
+    """dv_R1_T2_p02 -- short enough for squeue."""
+    return "dv_R%s_%s_p%s" % (row["reaction"], row["site"], row["pair"].split("_")[-1])
 
 
 def queued_ids():
@@ -147,7 +157,7 @@ def queued_ids():
 
 
 def prepare(job_dir, row, lane=None):
-    """job.sh in job_dir; the start (../start.xyz) is step 9's and never changes here."""
+    """job.sh in job_dir; the start (../start.xyz) is step 10's and never changes here."""
     os.makedirs(job_dir, exist_ok=True)
     with open(os.path.join(job_dir, layout.JOB_SCRIPT), "w") as handle:
         handle.write(job_script(job_name(row), lane))
@@ -173,8 +183,9 @@ def describe(result):
 def main():
     resume = parse_args(sys.argv[1:])
     check_setup()
-    run = layout.RunLayout(settings.RUN_DIR)
-    table = os.path.join(run.dft_ts, layout.TS_COLLECT_CSV)
+    dft_ts = os.path.join(layout.framework_dir(settings.MODEL, settings.ROUND,
+                                               settings.FRAMEWORK), layout.DFT_TS)
+    table = os.path.join(dft_ts, layout.TS_COLLECT_CSV)
     if not os.path.isfile(table):
         sys.exit("%s not found -- run scripts/07_collect_ts.py first" % table)
     with open(table) as handle:
@@ -189,16 +200,16 @@ def main():
     n_collected = 0
     by_reaction = defaultdict(list)
     for row in rows:
-        start = os.path.join(run.dft_ts, row["id"], layout.QUASI_IRC_DIR, layout.TS_START)
+        start = os.path.join(dft_ts, row["id"], layout.QUASI_IRC_DIR, layout.TS_START)
         if os.path.isfile(start):
             by_reaction[int(row["reaction"])].append(row)
             n_collected += 1
     for index in sorted(by_reaction):
         print("R%-3d %s" % (index, by_reaction[index][0]["reaction_name"]))
         for row in by_reaction[index]:
-            job_dir = os.path.join(run.dft_ts, row["id"], layout.QUASI_IRC_DIR,
+            job_dir = os.path.join(dft_ts, row["id"], layout.QUASI_IRC_DIR,
                                    layout.DFT_VIB_DIR)
-            label = "%-52s" % row["id"]
+            label = "%-58s" % row["id"]
             result_path = os.path.join(job_dir, layout.TS_SELLA_RESULT)
             id_path = os.path.join(job_dir, layout.JOB_ID)
             if os.path.isfile(result_path):
@@ -233,7 +244,7 @@ def main():
                 status["would " + plain] += 1
                 print("  would %-8s %s" % (plain, label))
 
-    print("\n%d TSs collected by step 9 (%d rows of %s without quasi_irc/%s)"
+    print("\n%d TSs collected by step 10 (%d rows of %s without quasi_irc/%s)"
           % (n_collected, len(rows) - n_collected, layout.TS_COLLECT_CSV, layout.TS_START))
     print(", ".join("%s %d" % item for item in sorted(status.items())))
     if status["stopped"]:

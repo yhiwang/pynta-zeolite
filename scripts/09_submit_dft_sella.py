@@ -1,19 +1,22 @@
 #!/usr/bin/env python
-"""Step 8 -- one DFT Sella saddle search per TS that step 7 collected,
+"""Step 9 -- one DFT Sella saddle search per TS that step 7 collected,
 starting from the MACE TS (see scripts/dft_sella_one.py).
 
-    python scripts/08_submit_dft_sella.py            # submit new ones, report the rest
-    python scripts/08_submit_dft_sella.py --resume   # ... and resubmit the stopped ones
+    python scripts/09_submit_dft_sella.py            # submit new ones, report the rest
+    python scripts/09_submit_dft_sella.py --resume   # ... and resubmit the stopped ones
 
-Which TSs: every row of DFT_TS/ts_collected.csv (step 7 does the choosing).
-Rerun step 7 first if new NEBs finished.
+Which TSs: every row of DFT_TS/ts_collected.csv (step 7 does the choosing),
+all sites of the framework. Rerun step 7 first if new NEBs finished. With
+F = runs/<MODEL>/<ROUND>/<FRAMEWORK> and T = F/DFT_TS/<site>/<i>_rxn/pair_<k>/<stem>:
 
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/job.id                  the SLURM id; step 7
-                                                                    never rewrites this folder
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/dft_sella/start.xyz      copy of ts.xyz
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/dft_sella/ts_info.json   copy
-    <RUN_DIR>/DFT_TS/<i>_rxn/pair_<k>/<stem>/dft_sella/job.sh         runs dft_sella_one.py
+    T/job.id                  the SLURM id; step 7 never rewrites this folder
+    T/dft_sella/start.xyz     copy of ts.xyz
+    T/dft_sella/ts_info.json  copy
+    T/dft_sella/job.sh        runs dft_sella_one.py
     ... and the worker's sella.traj, sella.log, ts_dft.xyz, vasp/, result.json there
+
+The search runs in dft_sella/ and the single points of step 8 in sp/, so the
+two steps can run at the same time.
 
 Every selected TS reports one of:
 
@@ -30,8 +33,11 @@ with --resume.
 
 VASP settings, binary, ranks and memory come from dft/dft_settings.py (SP_VASP
 + DFT_SELLA_VASP_CHANGES), and the module, launch, POTCARs, account and
-partition from scripts/machine.py, the same ones dft/02 uses, so the DFT TS
-energies are on the same footing as the training data. Disk: each running
+partition from scripts/machine.py, the same ones dft/03 uses, so the DFT TS
+energies are on the same footing as the training data. DFT_DEVICE in
+dft/dft_settings.py picks the CPU or the GPU build of VASP, as in dft/03: with
+"gpu" the job is a one-GPU job (GPU_CPUS, GPU_MEMORY, VASP_GPU_* of
+machine.py) and GPU_VASP_CHANGES is added to the VASP settings. Disk: each running
 job keeps a WAVECAR (a few hundred MB) in vasp/ until it converges, so with
 DFT_SELLA_LANES = N the jobs share N names and carry --dependency=singleton:
 all can be queued at once while at most N run (None: no limit).
@@ -62,7 +68,7 @@ RESUME_FLAG = "--resume"
 REQUIRED_SETTINGS = ("DFT_SELLA_FMAX", "DFT_SELLA_STEPS", "DFT_SELLA_INTERNAL",
                      "DFT_SELLA_VASP_CHANGES", "DFT_SELLA_KEEP_WAVECAR",
                      "DFT_SELLA_LANES", "DFT_SELLA_SLURM_TIME")
-REQUIRED_LAYOUT = ("DFT_SELLA_DIR", "DFT_SELLA_STRUCTURE", "DFT_SELLA_VASP",
+REQUIRED_LAYOUT = ("DFT_TS", "DFT_SELLA_DIR", "DFT_SELLA_STRUCTURE", "DFT_SELLA_VASP",
                    "TS_COLLECT_CSV", "TS_COLLECT_INFO", "TS_COLLECT_STATES")
 
 JOB_TEMPLATE = """#!/bin/bash
@@ -70,8 +76,7 @@ JOB_TEMPLATE = """#!/bin/bash
 #SBATCH --no-requeue
 %(dependency)s
 %(setup)s
-export OMP_NUM_THREADS=1
-export MKL_NUM_THREADS=1
+%(threads)s
 export PYTHONPATH=%(repo)s:$PYTHONPATH
 export VASP_PP_PATH=%(pp)s
 export ASE_VASP_COMMAND="%(launch)s %(binary)s"
@@ -110,22 +115,30 @@ def job_script(name, lane=None):
     once, which caps the WAVECARs on disk."""
     if lane is not None:
         name = "ds_lane%02d" % lane
-    return JOB_TEMPLATE % {"header": machine.sbatch_header(
-                               machine.VASP_CPUS_PER_RANK, ds.SP_SLURM_MEMORY,
-                               settings.DFT_SELLA_SLURM_TIME, name=name,
-                               tasks=ds.SP_SLURM_TASKS),
+    if ds.DFT_DEVICE == "gpu":      # one GPU, one MPI rank, threads on the CPUs of the job
+        header = machine.sbatch_header(machine.GPU_CPUS, machine.GPU_MEMORY,
+                                       settings.DFT_SELLA_SLURM_TIME, name=name, gpu=True)
+        setup, launch = machine.VASP_GPU_SETUP, machine.VASP_GPU_LAUNCH
+        threads = "export OMP_NUM_THREADS=%s" % machine.VASP_GPU_THREADS
+    else:
+        header = machine.sbatch_header(machine.VASP_CPUS_PER_RANK, ds.SP_SLURM_MEMORY,
+                                       settings.DFT_SELLA_SLURM_TIME, name=name,
+                                       tasks=ds.SP_SLURM_TASKS)
+        setup, launch = machine.VASP_SETUP, machine.VASP_LAUNCH
+        threads = "export OMP_NUM_THREADS=1\nexport MKL_NUM_THREADS=1"
+    return JOB_TEMPLATE % {"header": header,
                            "dependency": "" if lane is None
                            else "#SBATCH --dependency=singleton\n",
-                           "setup": "\n".join(machine.VASP_SETUP),
-                           "launch": machine.VASP_LAUNCH, "binary": ds.VASP_BINARY,
+                           "setup": "\n".join(setup), "threads": threads,
+                           "launch": launch, "binary": ds.VASP_BINARY,
                            "pp": machine.VASP_PP_PATH, "repo": _common.REPO,
                            "python": machine.PYTHON, "worker": WORKER,
                            "start": layout.TS_START}
 
 
 def job_name(row):
-    """ds_R1_p02_<n> -- short enough for squeue."""
-    return "ds_R%s_p%s" % (row["reaction"], row["pair"].split("_")[-1])
+    """ds_R1_T2_p02 -- short enough for squeue."""
+    return "ds_R%s_%s_p%s" % (row["reaction"], row["site"], row["pair"].split("_")[-1])
 
 
 def queued_ids():
@@ -171,8 +184,9 @@ def describe(result):
 def main():
     resume = parse_args(sys.argv[1:])
     check_setup()
-    run = layout.RunLayout(settings.RUN_DIR)
-    table = os.path.join(run.dft_ts, layout.TS_COLLECT_CSV)
+    dft_ts = os.path.join(layout.framework_dir(settings.MODEL, settings.ROUND,
+                                               settings.FRAMEWORK), layout.DFT_TS)
+    table = os.path.join(dft_ts, layout.TS_COLLECT_CSV)
     if not os.path.isfile(table):
         sys.exit("%s not found -- run scripts/07_collect_ts.py first" % table)
     with open(table) as handle:
@@ -190,9 +204,9 @@ def main():
     for index in sorted(by_reaction):
         print("R%-3d %s" % (index, by_reaction[index][0]["reaction_name"]))
         for row in by_reaction[index]:
-            ts_dir = os.path.join(run.dft_ts, row["id"])
+            ts_dir = os.path.join(dft_ts, row["id"])
             job_dir = os.path.join(ts_dir, layout.DFT_SELLA_DIR)
-            label = "%-52s dE %.2f" % (row["id"], float(row["dE_ts_min"]))
+            label = "%-58s dE %.2f" % (row["id"], float(row["dE_ts_min"]))
             result_path = os.path.join(job_dir, layout.TS_SELLA_RESULT)
             id_path = os.path.join(ts_dir, layout.JOB_ID)
             if os.path.isfile(result_path):

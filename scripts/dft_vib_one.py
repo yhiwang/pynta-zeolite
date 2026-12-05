@@ -1,29 +1,34 @@
 #!/usr/bin/env python
-"""DFT vibrations at one TS that step 9 collected. This is the worker that
-job.sh runs inside every DFT_TS/.../<stem>/quasi_irc/vib/ folder (step 10
+"""DFT vibrations at one TS that step 10 collected. This is the worker that
+job.sh runs inside every DFT_TS/.../<stem>/quasi_irc/vib/ folder (step 11
 writes the job).
 
     python dft_vib_one.py ../start.xyz
 
-start.xyz is the DFT Sella TS (step 8's ts_dft.xyz) and ts_info.json sits
-next to it (both copied there by step 9). Finite differences with ASE's
+start.xyz is the DFT Sella TS (step 9's ts_dft.xyz) and ts_info.json sits
+next to it (both copied there by step 10). Finite differences with ASE's
 Vibrations (pyntaz.ts_sella.frequency_check): every vibrating atom moves
 +-DFT_VIB_DELTA along x, y and z, one VASP single point each, 6 n + 1 in all.
-VASP runs through ASE with SP_VASP from dft/dft_settings.py plus
-DFT_VIB_VASP_CHANGES, in the vasp/ subfolder.
+VASP runs through ASE with SP_VASP from dft/dft_settings.py (plus
+GPU_VASP_CHANGES when DFT_DEVICE is "gpu") plus DFT_VIB_VASP_CHANGES, in the
+vasp/ subfolder.
 
-Vibrating atoms (every other atom stays where it is):
+Vibrating atoms (every other atom stays where it is): the list "vib" that
+step 7 wrote into ts_info.json,
 
-    the adsorbate    index >= n_framework (ts_info.json)
-    the site Al      ts_info.json site.al; it must list exactly one Al
-    its four O       the four framework O nearest that Al (minimum image)
+    the adsorbate          index >= n_framework
+    the seated oxygens     the framework O the adsorbate reacts with (site.oxygens)
+
+Step 7 also puts every atom of "vib" into "free", the atoms that moved in the
+DFT Sella search, so no atom vibrates with a force left on it. The job stops
+if that is not so.
 
 Every single point must reach EDIFF. When VASP stops at NELM first, the job
 stops with an error before that displacement goes into the cache: raise nelm
-in DFT_VIB_VASP_CHANGES and rerun step 10 with --resume.
+in DFT_VIB_VASP_CHANGES and rerun step 11 with --resume.
 
 Resuming: a job stopped by the time limit (or by the check above) keeps every
-finished displacement in displacements/; step 10 --resume continues with the
+finished displacement in displacements/; step 11 --resume continues with the
 rest (the empty file of the unfinished one is removed first). After a failure
 job.sh deletes the big VASP files (layout.DFT_VIB_BULKY), so the resumed job
 starts without a WAVECAR; after a time-out they stay. The cache is
@@ -35,7 +40,7 @@ Writes in vib/:
     displacements/        ASE's cache, one file per displacement
     displacements.0.traj  the first mode as an animation, for ase gui
     mode.xyz              start.xyz with the first mode as the per-atom array
-                          "mode" (step 11 pushes along it)
+                          "mode" (step 12 pushes along it)
     result.json           verdict, frequencies, vibrating atoms; written last,
                           so it also marks the job as finished
 
@@ -68,12 +73,15 @@ def load_json(path):
 
 
 def vasp_calculator(directory):
-    """ASE's Vasp with SP_VASP plus DFT_VIB_VASP_CHANGES. It raises when a
-    single point ends without reaching EDIFF, so that displacement is never
-    stored."""
+    """ASE's Vasp with SP_VASP (plus GPU_VASP_CHANGES for the GPU build) plus
+    DFT_VIB_VASP_CHANGES. It raises when a single point ends without reaching
+    EDIFF, so that displacement is never stored."""
     from ase.calculators.vasp import Vasp
 
-    params = dict(ds.SP_VASP, **settings.DFT_VIB_VASP_CHANGES)
+    params = dict(ds.SP_VASP)
+    if ds.DFT_DEVICE == "gpu":
+        params.update(ds.GPU_VASP_CHANGES)
+    params.update(settings.DFT_VIB_VASP_CHANGES)
 
     class CheckedVasp(Vasp):
         def calculate(self, *args, **kwargs):
@@ -81,33 +89,27 @@ def vasp_calculator(directory):
             if not self.converged:
                 raise RuntimeError(
                     "SCF stopped before EDIFF (nelm %s), see %s/OUTCAR: raise nelm in "
-                    "DFT_VIB_VASP_CHANGES, then rerun step 10 with --resume"
+                    "DFT_VIB_VASP_CHANGES, then rerun step 11 with --resume"
                     % (params.get("nelm"), self.directory))
 
     return CheckedVasp(directory=directory, **params), params
 
 
-def nearest(atoms, i, candidates, n):
-    """The n atoms of ``candidates`` nearest atom i (minimum image), nearest
-    first, and their distances."""
-    distances = atoms.get_distances(i, candidates, mic=True)
-    order = np.argsort(distances)[:n]
-    return [int(candidates[k]) for k in order], [float(distances[k]) for k in order]
-
-
-def vibrating_atoms(atoms, info):
-    """{"adsorbate", "al", "oxygens"}; prints the site atoms."""
+def vibrating_atoms(info):
+    """{"adsorbate", "framework"}: the "vib" list of ts_info.json, split at
+    n_framework. Stops when the list is missing or an atom of it is not in
+    "free" (it did not move in the DFT Sella search)."""
     n_framework = info["atoms"]["n_framework"]
-    al = info["site"]["al"]
-    if len(al) != 1:
-        sys.exit("ts_info.json site.al lists %d Al (%s); the vibrating set needs "
-                 "exactly one" % (len(al), al))
-    al = al[0]
-    oxygens, d_o = nearest(atoms, al, [i for i in range(n_framework)
-                                       if atoms[i].symbol == "O"], 4)
-    print("Al %d  ->  %s" % (al, "   ".join("O %d %.3f" % od for od in zip(oxygens, d_o))))
-    return {"adsorbate": list(range(n_framework, len(atoms))), "al": al,
-            "oxygens": oxygens}
+    vib = info["atoms"].get("vib")
+    if not vib:
+        sys.exit('ts_info.json has no "vib" list: collect this TS again with '
+                 "scripts/07_collect_ts.py")
+    held = sorted(set(vib) - set(info["atoms"]["free"]))
+    if held:
+        sys.exit('vibrating atoms %s are not in "free" of ts_info.json: they did not '
+                 "move in the DFT Sella search" % held)
+    return {"adsorbate": [i for i in vib if i >= n_framework],
+            "framework": [i for i in vib if i < n_framework]}
 
 
 def main(start_path):
@@ -119,11 +121,14 @@ def main(start_path):
 
     atoms = read(start_path)
     print("%s   %s" % (info["id"], info["where"]["reaction"]))
-    sets = vibrating_atoms(atoms, info)
-    indices = sets["adsorbate"] + [sets["al"]] + sets["oxygens"]
+    sets = vibrating_atoms(info)
+    indices = sets["adsorbate"] + sets["framework"]
     cache = os.path.join(out_dir, layout.DFT_VIB_CACHE)
-    print("vibrating: %d adsorbate atoms + Al + 4 O = %d atoms, %d single points; %s"
-          % (len(sets["adsorbate"]), len(indices), 6 * len(indices) + 1,
+    print("vibrating: %d adsorbate atoms + %d framework atoms (%s) = %d atoms, "
+          "%d single points; %s"
+          % (len(sets["adsorbate"]), len(sets["framework"]),
+             " ".join("%s %d" % (atoms[i].symbol, i) for i in sets["framework"]),
+             len(indices), 6 * len(indices) + 1,
              "resuming" if os.path.isdir(cache) else "new"))
 
     calc, params = vasp_calculator(os.path.join(out_dir, layout.DFT_VIB_VASP))

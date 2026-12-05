@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""TS graph check of the DFT Sella runs (step 8): do the start and the end of
+"""TS graph check of the DFT Sella runs (step 9): do the start and the end of
 every run still have the connectivity of the reaction's TS graph?
 
     start   frame 0 of the first trajectory part (sella.0.traj after a resume,
