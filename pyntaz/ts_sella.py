@@ -57,8 +57,13 @@ def free_atoms(atoms, n_framework, free_radius=FREE_RADIUS):
 
 
 def saddle_search(atoms, calc, free, fmax=FMAX, max_steps=MAX_STEPS,
-                  internal=INTERNAL, logfile=None, trajectory=None, observer=None):
+                  internal=INTERNAL, logfile=None, trajectory=None, observer=None,
+                  options=None):
     """Run Sella (order 1) on ``atoms`` in place, only ``free`` atoms moving.
+
+    ``options``: more keyword arguments for Sella, for example ``rho_inc``
+    (trust radius rule) or ``eta`` (the move of its finite-difference
+    Hessian); None or {} leaves Sella's defaults.
 
     Returns a dict: ``converged`` (largest force on a free atom below
     ``fmax``, checked here rather than taken from the optimizer), ``fmax``,
@@ -72,7 +77,7 @@ def saddle_search(atoms, calc, free, fmax=FMAX, max_steps=MAX_STEPS,
     atoms.set_constraint(FixAtoms(indices=[a for a in range(len(atoms)) if a not in free]))
     atoms.calc = calc
     optimizer = Sella(atoms, order=1, internal=internal,
-                      logfile=logfile, trajectory=trajectory)
+                      logfile=logfile, trajectory=trajectory, **(options or {}))
     if observer is not None:
         optimizer.attach(lambda: observer(atoms, optimizer.nsteps))
     optimizer.run(fmax=fmax, steps=max_steps)

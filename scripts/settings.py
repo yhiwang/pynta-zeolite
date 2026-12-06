@@ -16,7 +16,7 @@ import layout
 # the machine: the name of a block in scripts/machine.py
 # --------------------------------------------------------------------------
 
-MACHINE = "hive"
+MACHINE = "perlmutter"
 
 # --------------------------------------------------------------------------
 # the run: every site gets its own run directory,
@@ -266,6 +266,13 @@ TS_SP_STATES = ("initial", "ts", "final")   # which structures of each collected
 DFT_SELLA_FMAX = 0.05           # eV/A, converged when every free atom is below this
 DFT_SELLA_STEPS = 200           # Sella steps at most, all resumed parts together
 DFT_SELLA_INTERNAL = TS_SELLA_INTERNAL
+DFT_SELLA_OPTIONS = dict(       # Sella keywords for the DFT search only; {}: Sella's defaults
+    rho_inc=1.5,                # the trust radius grows when the real energy change is within a
+                                # factor 1.5 of the predicted one. Sella's default 1.035 (within
+                                # 3.5 %) is almost never met with DFT noise, so the radius only shrinks
+    eta=5e-3,                   # A, the length of the move for Sella's finite-difference Hessian.
+                                # With the default 1e-4 the force change is below the DFT force noise
+)
 DFT_SELLA_VASP_CHANGES = dict(lwave=True)   # on top of SP_VASP: reuse WAVECAR each step
 DFT_SELLA_KEEP_WAVECAR = False  # delete WAVECAR and other bulky VASP files once converged
 DFT_SELLA_LANES = 8             # at most this many running at once (None: no limit)

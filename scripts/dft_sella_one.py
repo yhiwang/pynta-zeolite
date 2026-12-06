@@ -42,6 +42,11 @@ treats as a first-order saddle. It is not yet a checked TS: step 11
 counts its imaginary modes, and step 12's quasi-IRC shows it joins the
 intended initial and final states.
 
+Sella gets the keywords in DFT_SELLA_OPTIONS on top of its defaults (the
+trust radius rule and the move of its finite-difference Hessian: the
+defaults suit exact forces, and DFT forces have noise); result.json records
+them. A resumed part uses the options that are set when it starts.
+
 The search itself is step 4's pyntaz.ts_sella.saddle_search, only with VASP
 as the calculator and the band's free atoms; what this file adds is what a
 days-long DFT search needs and a minutes-long MACE one does not: resuming,
@@ -172,6 +177,8 @@ def main(start_path):
                                  else "new search"))
 
     calc, params = vasp_calculator(os.path.join(out_dir, layout.DFT_SELLA_VASP))
+    options = dict(settings.DFT_SELLA_OPTIONS)
+    print("Sella options: %s" % (options or "defaults"))
     remaining = settings.DFT_SELLA_STEPS - done_steps
     if remaining > 0:
         search = saddle_search(
@@ -179,7 +186,8 @@ def main(start_path):
             internal=settings.DFT_SELLA_INTERNAL,
             logfile=os.path.join(out_dir, layout.TS_SELLA_LOG),
             trajectory=os.path.join(out_dir, layout.TS_SELLA_TRAJECTORY),
-            observer=lambda a, n: save_progress(progress_path, done_steps + n, a.positions))
+            observer=lambda a, n: save_progress(progress_path, done_steps + n, a.positions),
+            options=options)
         new_steps = search["n_steps"]
     else:
         print("DFT_SELLA_STEPS (%d) already used up" % settings.DFT_SELLA_STEPS)
@@ -239,6 +247,7 @@ def main(start_path):
                              for name, bond, before, after
                              in zip(names, bonds, mace_lengths, dft_lengths)],
                    "n_free": len(free), "internal": settings.DFT_SELLA_INTERNAL,
+                   "sella_options": options,       # of the last part
                    "vasp": {k: params.get(k) for k in ("xc", "ivdw", "encut", "ediff",
                                                        "ispin", "kpts")}},
                   handle, indent=2)

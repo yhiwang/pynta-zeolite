@@ -66,7 +66,7 @@ import dft_settings as ds  # noqa: E402
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dft_sella_one.py")
 RESUME_FLAG = "--resume"
 REQUIRED_SETTINGS = ("DFT_SELLA_FMAX", "DFT_SELLA_STEPS", "DFT_SELLA_INTERNAL",
-                     "DFT_SELLA_VASP_CHANGES", "DFT_SELLA_KEEP_WAVECAR",
+                     "DFT_SELLA_OPTIONS", "DFT_SELLA_VASP_CHANGES", "DFT_SELLA_KEEP_WAVECAR",
                      "DFT_SELLA_LANES", "DFT_SELLA_SLURM_TIME")
 REQUIRED_LAYOUT = ("DFT_TS", "DFT_SELLA_DIR", "DFT_SELLA_STRUCTURE", "DFT_SELLA_VASP",
                    "TS_COLLECT_CSV", "TS_COLLECT_INFO", "TS_COLLECT_STATES")
@@ -99,6 +99,25 @@ def check_setup():
                         os.path.join(machine.VASP_PP_PATH, "potpaw_PBE"))):
         if not os.path.exists(path):
             sys.exit("%s does not exist: %s" % (name, path))
+    check_sella_options()
+
+
+def check_sella_options():
+    """Stop when DFT_SELLA_OPTIONS has a keyword that the installed Sella does
+    not take: such a job would wait in the queue and then stop at once."""
+    if not settings.DFT_SELLA_OPTIONS:
+        return
+    try:
+        import inspect
+        from sella import Sella
+    except ImportError:
+        print("note: sella cannot be imported here, DFT_SELLA_OPTIONS is not checked")
+        return
+    known = inspect.signature(Sella.__init__).parameters
+    unknown = [key for key in settings.DFT_SELLA_OPTIONS if key not in known]
+    if unknown:
+        sys.exit("settings.DFT_SELLA_OPTIONS: this Sella does not take %s"
+                 % ", ".join(unknown))
 
 
 def parse_args(argv):
