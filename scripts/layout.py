@@ -26,6 +26,12 @@ and inside each one::
 
 ``<stem>`` is the guess name from ``pyntaz.ts_graph``.
 
+One folder per framework, for every model, round and site (cell_dir)::
+
+    runs/DFT_cell/<FRAMEWORK>/start.xyz, job.sh, job.id          step 0, a "relaxed" framework
+    runs/DFT_cell/<FRAMEWORK>/vasp/, progress.json               scripts/relax_cell_one.py
+    runs/DFT_cell/<FRAMEWORK>/relaxed.xyz, result.json
+
 ``os.listdir`` / ``os.walk`` are used rather than ``glob``: species names
 like ``C[CH2][Pt]`` contain brackets, which glob reads as character classes.
 """
@@ -115,6 +121,12 @@ DFT_VIB_MODE = "mode.xyz"             # quasi_irc/vib/: start.xyz + the first mo
 DFT_VIB_BULKY = ("WAVECAR", "CHG", "CHGCAR", "vasprun.xml", "vaspout.h5", "DOSCAR",
                  "EIGENVAL", "PROCAR", "XDATCAR", "PCDAT")   # quasi_irc/vib/vasp/: the big VASP files,
                                        # deleted after every job unless settings.DFT_VIB_KEEP_WAVECAR
+DFT_CELL = "DFT_cell"                 # runs/DFT_cell/<FRAMEWORK>/: the DFT relax of the pure-silica supercell, one copy for all runs (step 0)
+CELL_START = "start.xyz"              # DFT_cell/<FRAMEWORK>/: the pure-silica supercell with the IZA cell and positions (step 0)
+CELL_VASP = "vasp"                    # DFT_cell/<FRAMEWORK>/vasp/: VASP's files; CONTCAR is where a stopped job continues
+CELL_PROGRESS = "progress.json"       # DFT_cell/<FRAMEWORK>/: one entry for each finished VASP run
+CELL_RELAXED = "relaxed.xyz"          # DFT_cell/<FRAMEWORK>/: the relaxed supercell, atom order of start.xyz, DFT energy + forces + stress
+CELL_RESULT = "result.json"           # DFT_cell/<FRAMEWORK>/: the cell before and after, every VASP run; written last
 
 
 RUNS = "runs"                         # top folder of all runs, relative to the repo
@@ -129,6 +141,11 @@ def run_dirs(model, round_name, framework, sites):
 def framework_dir(model, round_name, framework):
     """runs/<model>/<round>/<framework>, the folder that holds the site folders."""
     return os.path.join(RUNS, model, round_name, framework)
+
+def cell_dir(framework):
+    """runs/DFT_cell/<framework>: the DFT relax of the pure-silica supercell of
+    a framework, one copy for every model, round and site."""
+    return os.path.join(RUNS, DFT_CELL, framework)
 
 class RunLayout:
     """The sub-directories of one run directory."""

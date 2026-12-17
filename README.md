@@ -134,8 +134,8 @@ pynta-zeolite/
 │   ├── settings.py       EVERY setting for a run: framework, sites, thresholds, model, SLURM
 │   ├── layout.py         the only file that knows the run-directory layout
 │   ├── 00_build_framework.py ... 11_submit_dft_vib.py
-│   └── workers and helpers: harmonic_one.py, ts_sella_one.py, neb_one.py,
-│                dft_sella_one.py, dft_vib_one.py (run inside SLURM jobs),
+│   └── workers and helpers: relax_cell_one.py, harmonic_one.py, ts_sella_one.py,
+│                neb_one.py, dft_sella_one.py, dft_vib_one.py (run inside SLURM jobs),
 │                machine.py, archive_round.py
 ├── analysis/             plots and tables from a run; read-only, safe to rerun
 │   ├── plot_pair_counts.py       site x site TS guess counts after step 2
@@ -170,7 +170,8 @@ Output goes to `runs/<CODE>_<SITES>/`.
 
 ```bash
 # framework
-python scripts/00_build_framework.py     # bare framework + sites
+python scripts/00_build_framework.py     # bare framework + sites (a "relaxed" framework: run it
+                                         # once to submit the cell relax, again when the job is done)
 
 # transition states
 python scripts/01_build_ts_guesses.py    # TS guesses from reaction.yaml, needs only step 0
@@ -184,6 +185,20 @@ python scripts/05_collect_neb.py         # IS / TS / FS per guess into NEB/, bar
 ```
 
 TS guesses are built from the reaction graph and the framework alone.
+
+- **Step 0** builds every site on the cell that `FRAMEWORK_CELL` gives for the
+  framework. `"iza"` uses the cell and the positions of `data/<CODE>.cif` and
+  submits nothing. `"relaxed"` uses a DFT relax of the pure-silica supercell
+  (positions, cell shape and cell volume, before the Al swap): one VASP job
+  for each framework, in `runs/DFT_cell/<FRAMEWORK>/`, shared by every model,
+  round and site. Run step 0 once to submit the job
+  (`scripts/relax_cell_one.py`), and again when the job is done: it prints the
+  cell before and after, then builds the sites on the relaxed structure. Look
+  at the change before you go on to step 1. The relax values are
+  `CELL_RELAX_VASP_CHANGES` (PBE-D3(BJ), 600 eV, forces below 0.01 eV/Å, as
+  in the PoTS paper, arXiv 2504.08986) on top of `SP_VASP`; `CELL_RELAX_RUNS`
+  VASP runs follow each other, because VASP keeps the plane-wave basis of its
+  start cell during a run.
 
 Steps 3 and 4 submit one job per guess (and per state or start). Rerun them
 once jobs finish: finished folders are skipped, folders with a running job
@@ -287,7 +302,7 @@ count and wall time. The account, partition and env Python come from
 
 | step | settings | notes |
 |---|---|---|
-| 0 framework | `SUPERCELL_MIN_LENGTH`, `BIDENTATE_MAX_SPAN` | supercell edge (Å); longest O–O that counts as a site pair |
+| 0 framework | `FRAMEWORK_CELL`, `SUPERCELL_MIN_LENGTH`, `BIDENTATE_MAX_SPAN`, `CELL_RELAX_VASP_CHANGES`, `CELL_RELAX_RUNS`, `CELL_RELAX_SLURM_TIME` | `"iza"` or `"relaxed"` cell for each framework; supercell edge (Å); longest O–O that counts as a site pair; the relax job of a `"relaxed"` framework |
 | 1 TS guesses | `TS_MAX_SPAN`, `TS_TORSION_STEPS`, `TS_ROLL_STEPS`, `TS_SPAN_TOLERANCE`, `TS_SITE_SCALE_RANGE`, `TS_BOND_STRETCH`, `TS_CLEARANCE_MIN` | sweep size and how strictly a guess must fit its O–O pair |
 | 2 dedup | `TS_RMSD_THRESHOLD`, `TS_KEEP_PER_DIRECTION` | ~0.8 Å merges a 60° tail rotation, ~2 Å also merges C=C swaps; `1` keeps one guess per pair and direction |
 | 3 harmonic | `TS_HARMONIC_REACTIONS`, `TS_HARMONIC_STATES`, `TS_HARMONIC_MODES`, `TS_HARMONIC_K`, `TS_HARMONIC_FRAMEWORK_RADIUS`, `TS_HARMONIC_STEPS`, `TS_HARMONIC_MAX_CYCLES`, `TS_HARMONIC_FREE_STEPS`, `TS_HARMONIC_BOND_CUTOFF` | `TS_HARMONIC_MODES` sets, per state, which bonds get springs and their target (r_i + r_j) × `mult` |

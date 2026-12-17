@@ -45,6 +45,17 @@ FRAMEWORKS = {
 }
 FRAMEWORK = "MOR"      # the current framework: edit this line per submission
 
+# the cell of every framework, used by step 0:
+#   "iza"      the cell and the positions of data/<CODE>.cif, as they are
+#   "relaxed"  the cell and the positions of a DFT relax of the pure-silica
+#              supercell: one job for each framework, in runs/DFT_cell/<FRAMEWORK>/,
+#              for every model, round and site. Step 0 submits the job; run
+#              step 0 again when the job is done (CELL_RELAX_* below)
+FRAMEWORK_CELL = {
+    "MOR": "iza",          # the MOR runs are on the IZA cell: do not change
+    "MFI": "relaxed",
+}
+
 ROUND = "round2"       # the sampling -> DFT -> fine-tune round
 PIPELINE_MODEL = 1     # round1 and later: the model that runs the steps (models/model_<k>.model in the round folder)
 REACTIONS = "reaction.yaml"
@@ -63,8 +74,11 @@ if not (ROUND.startswith("round") and ROUND[5:].isdigit()):
 ROUNDS = ["round%d" % number for number in range(int(ROUND[5:]) + 1)]   # this round and the earlier ones
 if FRAMEWORK not in FRAMEWORKS:
     sys.exit("settings.py: no FRAMEWORKS entry for FRAMEWORK = %r" % FRAMEWORK)
+if FRAMEWORK_CELL.get(FRAMEWORK) not in ("iza", "relaxed"):
+    sys.exit('settings.py: FRAMEWORK_CELL[%r] must be "iza" or "relaxed"' % FRAMEWORK)
 CODE = FRAMEWORK                # the zeolite code, as the step scripts call it
 SITES = FRAMEWORKS[FRAMEWORK]
+CELL = FRAMEWORK_CELL[FRAMEWORK]
 
 # --------------------------------------------------------------------------
 # step 0: framework and sites
@@ -81,8 +95,32 @@ BIDENTATE_MAX_SPAN = 3.5        # A, longest O-O distance that counts as a site 
 #            for single-T reactions followed by double-T ones in one framework
 SITE_RULE = "all"
 
+# the relax job of a "relaxed" framework (FRAMEWORK_CELL): VASP's own relax of
+# the pure-silica supercell, started by step 0 (scripts/relax_cell_one.py; the
+# SUBMIT switch below; DFT_DEVICE, module, POTCARs, account, partition, cores
+# and memory as in step 9). The values follow the PoTS paper (arXiv 2504.08986):
+# PBE with D3, 600 eV, Gamma only, 1e-6 eV, forces below 0.01 eV/A, and the
+# positions, the cell shape and the cell volume all move
+CELL_RELAX_VASP_CHANGES = dict(   # on top of SP_VASP in dft/dft_settings.py
+    xc="pbe",                   # PBE as in PoTS; remove this line for the RPBE of SP_VASP.
+                                # ivdw = 12 of SP_VASP stays: D3(BJ) (PoTS does not give the damping)
+    encut=600,                  # eV. A volume change needs more than the 400 eV of SP_VASP
+                                # (Pulay stress); the VASP wiki asks for 1.3 x ENMAX = 520 at least
+    prec="Accurate",            # a finer FFT grid, for the stress
+    isif=3,                     # the positions, the cell shape and the cell volume move
+    ibrion=2,                   # conjugate gradient
+    nsw=200,                    # ionic steps at most in one VASP run
+    ediffg=-0.01,               # eV/A, a VASP run stops when every force is below this
+    isym=2,                     # VASP keeps the symmetry of the cell (SP_VASP has 0), so the
+                                # angles that the space group fixes do not move
+)
+CELL_RELAX_RUNS = 3             # VASP runs in sequence, each from the structure of the run
+                                # before: VASP keeps the plane-wave basis of its start cell
+                                # during a run, so one run alone does not give the final cell
+CELL_RELAX_SLURM_TIME = "24:00:00"   # a job that runs out continues: see scripts/00_build_framework.py
+
 # --------------------------------------------------------------------------
-# shared by the job steps: the dry-run switch (steps 3, 4, 6, 9 and 11),
+# shared by the job steps: the dry-run switch (steps 0, 3, 4, 6, 9 and 11),
 # the MACE model and the memory of a MACE job (steps 3, 4 and 6)
 # --------------------------------------------------------------------------
 
