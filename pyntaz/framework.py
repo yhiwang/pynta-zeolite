@@ -464,21 +464,31 @@ class ZeoliteFramework:
         return framework
 
 
-def bare_supercell(code, min_length=SUPERCELL_MIN_LENGTH):
+def bare_supercell(code, min_length=SUPERCELL_MIN_LENGTH, relaxed=None):
     """(supercell, repeats, t_sites, o_sites) for IZA ``code``: the pure
     silica framework repeated so every cell edge >= ``min_length``, with the
     maze site tables mapped onto supercell indices. Every framework of one
-    code is built from this, so indices are comparable across runs."""
+    code is built from this, so indices are comparable across runs.
+
+    ``relaxed`` is the same supercell after a relax, in the same atom order
+    (ase.Atoms): its cell and its positions replace the IZA ones. The
+    repeats, the labels and the indices still come from the IZA cell."""
     zeolite = Zeolite.make(code)
     n_unit = len(zeolite)
     t_sites, o_sites = split_site_labels(zeolite)
     supercell, repeats = make_supercell(zeolite, min_length)
+    if relaxed is not None:
+        if list(relaxed.symbols) != list(supercell.symbols):
+            raise ValueError("the relaxed structure is not the %s supercell %s: "
+                             "the atoms or their order differ" % (code, repeats))
+        supercell.set_cell(relaxed.cell)
+        supercell.set_positions(relaxed.get_positions())
     t_sites = expand_site_indices(t_sites, n_unit, len(supercell))
     o_sites = expand_site_indices(o_sites, n_unit, len(supercell))
     return supercell, repeats, t_sites, o_sites
 
 
-def unique_pairs(code, min_length=SUPERCELL_MIN_LENGTH):
+def unique_pairs(code, min_length=SUPERCELL_MIN_LENGTH, relaxed=None):
     """{name: record} of every symmetry-distinct second-order T pair in
     ``code``, e.g. ``"T1-T4_5.14": {"t_labels": ["T1", "T4"],
     "indices": [first, second], "distance": 5.14, "repeats": [...]}``.
@@ -488,8 +498,9 @@ def unique_pairs(code, min_length=SUPERCELL_MIN_LENGTH):
     A-B and B-A at the same distance are the same pair and kept once, with
     the labels in sorted order. Feed a record to ``build_framework`` as
     ``build_framework(code, record["t_labels"], indices=record["indices"])``.
+    ``relaxed``: see ``bare_supercell``; the distances are then the relaxed ones.
     """
-    supercell, repeats, t_sites, o_sites = bare_supercell(code, min_length)
+    supercell, repeats, t_sites, o_sites = bare_supercell(code, min_length, relaxed)
     framework = ZeoliteFramework(code, supercell, [], [], repeats, t_sites, o_sites)
     nl = framework._neighbor_list()
 
@@ -510,7 +521,8 @@ def unique_pairs(code, min_length=SUPERCELL_MIN_LENGTH):
 
 
 def build_framework(code, t_labels, indices=None, min_length=SUPERCELL_MIN_LENGTH,
-                    max_span=SITE_PAIR_MAX_SPAN, site_rule=DEFAULT_SITE_RULE):
+                    max_span=SITE_PAIR_MAX_SPAN, site_rule=DEFAULT_SITE_RULE,
+                    relaxed=None):
     """Bare zeolite ``code`` with the T-sites in ``t_labels`` replaced by
     Al, their midpoint centred, sites found (pairs up to ``max_span``, by
     ``site_rule`` -- "all" or "cross", see the module docstring).
@@ -519,13 +531,15 @@ def build_framework(code, t_labels, indices=None, min_length=SUPERCELL_MIN_LENGT
     taken as one label. The first Al is the first copy of its label; each
     later Al is the nearest second-order T neighbour of the first Al with
     the requested label. ``indices`` (supercell atom indices, same length
-    as ``t_labels``) overrides that choice.
+    as ``t_labels``) overrides that choice. ``relaxed``: see
+    ``bare_supercell``; the Al swap and the sites are then made on the
+    relaxed pure-silica supercell.
     """
     if isinstance(t_labels, str):
         t_labels = (t_labels,)
     t_labels = list(t_labels)
 
-    supercell, repeats, t_sites, o_sites = bare_supercell(code, min_length)
+    supercell, repeats, t_sites, o_sites = bare_supercell(code, min_length, relaxed)
 
     for label in t_labels:
         if label not in t_sites:
