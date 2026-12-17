@@ -279,8 +279,8 @@ DFT_SELLA_LANES = 8             # at most this many running at once (None: no li
 DFT_SELLA_SLURM_TIME = "24:00:00"   # a job that runs out continues with --resume
 
 # --------------------------------------------------------------------------
-# step 10: collect the converged DFT Sella TSs into quasi_irc/ (login node,
-# submits nothing; no settings)
+# step 10: copy the MACE NEB TSs step 7 collected into quasi_irc/ (login node,
+# submits nothing; no settings). Step 9 is not used by steps 10 and 11
 # step 11: DFT vibrations at those TSs: the atoms in "vib" of ts_info.json
 # vibrate, the adsorbate and the seated oxygens (one SLURM job per TS;
 # DFT_DEVICE, module, POTCARs, account, partition, cores and memory as in
@@ -289,8 +289,8 @@ DFT_SELLA_SLURM_TIME = "24:00:00"   # a job that runs out continues with --resum
 
 DFT_VIB_DELTA = 0.02            # A, finite-difference step (as in the lab's IBRION=5 runs)
 DFT_VIB_IMAG_CUTOFF = TS_SELLA_IMAG_CUTOFF   # cm-1, smaller imaginary modes count as noise
-DFT_VIB_VASP_CHANGES = dict(lwave=True)   # on top of SP_VASP, the settings step 9 found
-                                # the TS with: each displacement starts from the last WAVECAR
+DFT_VIB_VASP_CHANGES = dict(lwave=True)   # on top of SP_VASP: each displacement starts
+                                # from the last WAVECAR
 DFT_VIB_KEEP_WAVECAR = False    # False: job.sh deletes WAVECAR and the other big VASP files
                                 # after every job, finished or failed (not after a time-out)
 DFT_VIB_LANES = 4               # at most this many running at once (None: no limit)

@@ -7,8 +7,8 @@ scripts/dft_vib_one.py).
     python scripts/11_submit_dft_vib.py --resume   # ... and resubmit the stopped ones
 
 Which TSs: every row of DFT_TS/ts_collected.csv (all sites of the framework)
-with a quasi_irc/start.xyz (step 10 does the choosing). Rerun step 10 first
-if more DFT Sella jobs converged. With F = runs/<MODEL>/<ROUND>/<FRAMEWORK>
+with a quasi_irc/start.xyz (step 10 writes it: the MACE NEB TS). Rerun step
+10 first if step 7 collected new TSs. With F = runs/<MODEL>/<ROUND>/<FRAMEWORK>
 and T = F/DFT_TS/<site>/<i>_rxn/pair_<k>/<stem>:
 
     T/quasi_irc/vib/job.sh   runs dft_vib_one.py

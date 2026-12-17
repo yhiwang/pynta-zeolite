@@ -5,7 +5,7 @@ writes the job).
 
     python dft_vib_one.py ../start.xyz
 
-start.xyz is the DFT Sella TS (step 9's ts_dft.xyz) and ts_info.json sits
+start.xyz is the MACE NEB TS (step 7's ts.xyz) and ts_info.json sits
 next to it (both copied there by step 10). Finite differences with ASE's
 Vibrations (pyntaz.ts_sella.frequency_check): every vibrating atom moves
 +-DFT_VIB_DELTA along x, y and z, one VASP single point each, 6 n + 1 in all.
@@ -19,9 +19,13 @@ step 7 wrote into ts_info.json,
     the adsorbate          index >= n_framework
     the seated oxygens     the framework O the adsorbate reacts with (site.oxygens)
 
-Step 7 also puts every atom of "vib" into "free", the atoms that moved in the
-DFT Sella search, so no atom vibrates with a force left on it. The job stops
-if that is not so.
+Step 7 also puts every atom of "vib" into "free" (the band's free atoms plus
+"vib"). The job stops if that is not so.
+
+start.xyz is a saddle point of the MACE model, not of DFT: DFT forces are
+left on its atoms. The harmonic analysis is exact only at a stationary point,
+so here the low modes are not reliable and the count of imaginary modes can
+be wrong; the verdict is a rough check of the MACE TS.
 
 Every single point must reach EDIFF. When VASP stops at NELM first, the job
 stops with an error before that displacement goes into the cache: raise nelm
@@ -40,7 +44,8 @@ Writes in vib/:
     displacements/        ASE's cache, one file per displacement
     displacements.0.traj  the first mode as an animation, for ase gui
     mode.xyz              start.xyz with the first mode as the per-atom array
-                          "mode" (step 12 pushes along it)
+                          "mode" (step 12 pushes along it); its energy and
+                          forces are those of start.xyz, so MACE values
     result.json           verdict, frequencies, vibrating atoms; written last,
                           so it also marks the job as finished
 
@@ -98,7 +103,7 @@ def vasp_calculator(directory):
 def vibrating_atoms(info):
     """{"adsorbate", "framework"}: the "vib" list of ts_info.json, split at
     n_framework. Stops when the list is missing or an atom of it is not in
-    "free" (it did not move in the DFT Sella search)."""
+    "free"."""
     n_framework = info["atoms"]["n_framework"]
     vib = info["atoms"].get("vib")
     if not vib:
@@ -106,8 +111,7 @@ def vibrating_atoms(info):
                  "scripts/07_collect_ts.py")
     held = sorted(set(vib) - set(info["atoms"]["free"]))
     if held:
-        sys.exit('vibrating atoms %s are not in "free" of ts_info.json: they did not '
-                 "move in the DFT Sella search" % held)
+        sys.exit('vibrating atoms %s are not in "free" of ts_info.json' % held)
     return {"adsorbate": [i for i in vib if i >= n_framework],
             "framework": [i for i in vib if i < n_framework]}
 
