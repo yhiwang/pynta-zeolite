@@ -34,6 +34,7 @@ MODELS = {
     "mpa0": {"round0": {"file": "mace-mpa-0-medium.model", "head": None, "d3": True}},
     "omat0": {"round0": {"file": "mace-omat-0-medium.model", "head": None, "d3": True}},
     "mh1": {"round0": {"file": "mace-mh-1.model", "head": "omat_pbe", "d3": True}},
+    "FT2_MOR_mpa0": {"round0": {"file": "FT2_MOR_mpa0.model", "head": None, "d3": False}},
 }
 MODEL = "mpa0"         # the current model: edit this line per submission
 
