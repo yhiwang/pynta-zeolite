@@ -30,7 +30,7 @@ if MACHINE == "hive":
     FT_MACE_RUN_TRAIN = os.path.expanduser("~/.conda/envs/mace-ft/bin/mace_run_train")
     # VASP (dft/02, dft/03, scripts/08): lines job.sh runs first, the MPI launch
     # (the binary follows it), CPUs per MPI rank, and the folder with potpaw_PBE/
-    VASP_SETUP = ["module load vasp/6.5.1%nvhpc@24.9"]
+    VASP_SETUP = ["module load nvhpc openmpi/4", "module load vasp/6.5.1"]
     VASP_LAUNCH = "mpirun -np $SLURM_NTASKS"
     VASP_CPUS_PER_RANK = 1
     VASP_PP_PATH = os.path.expanduser("~/vasp_pp")   # potpaw_PBE/ is a link to the
