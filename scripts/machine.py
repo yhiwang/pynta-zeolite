@@ -29,16 +29,23 @@ if MACHINE == "hive":
     # the mace-ft env's trainer, called directly (mace_ft/01_train.py)
     FT_MACE_RUN_TRAIN = os.path.expanduser("~/.conda/envs/mace-ft/bin/mace_run_train")
     # VASP (dft/02, dft/03, scripts/08): lines job.sh runs first, the MPI launch
-    # (the binary follows it), CPUs per MPI rank, and the folder with potpaw_PBE/
-    VASP_SETUP = ["module load nvhpc openmpi/4", "module load vasp/6.5.1"]
+    # (the binary follows it), CPUs per MPI rank, and the folder with potpaw_PBE/.
+    # Dec 2026: vasp/6.5.1 shows only when openmpi/4 is loaded after nvhpc. A job
+    # starts with the modules of the shell that submits it, so openmpi goes first
+    VASP_SETUP = ["module unload openmpi", "module load nvhpc openmpi/4",
+                  "module load vasp/6.5.1"]
     VASP_LAUNCH = "mpirun -np $SLURM_NTASKS"
     VASP_CPUS_PER_RANK = 1
     VASP_PP_PATH = os.path.expanduser("~/vasp_pp")   # potpaw_PBE/ is a link to the
                                 # lab's grp_shared/PBE64 or PBE54 -- never mix them
-    # GPU VASP (DFT_DEVICE = "gpu" in dft/dft_settings.py): not set up on Hive
-    VASP_GPU_SETUP = ["SET_ME"]
-    VASP_GPU_LAUNCH = "SET_ME"
-    VASP_GPU_THREADS = "SET_ME"
+    # GPU VASP (DFT_DEVICE = "gpu" in dft/dft_settings.py). vasp/6.5.1 on Hive is
+    # the OpenACC GPU build (ldd shows libcufft, libcublas), and VASP runs that
+    # build with one MPI rank per GPU, so "gpu" is the setting for Hive. Not
+    # tested with a job yet (Dec 2026); 1 thread is the safe start
+    VASP_GPU_SETUP = ["module unload openmpi", "module load nvhpc openmpi/4",
+                      "module load vasp/6.5.1"]
+    VASP_GPU_LAUNCH = "mpirun -np 1"
+    VASP_GPU_THREADS = 1
 elif MACHINE == "perlmutter":
     PYTHON = "/global/common/software/m3548/ivan1007/envs/pyntaz-slim/bin/python"
     # CPU_ACCOUNT = "m3548"
