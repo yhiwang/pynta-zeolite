@@ -6,12 +6,17 @@ worker that job.sh runs inside every DFT_TS/.../<stem>/dft_sella/ folder
     python dft_sella_one.py start.xyz
 
 start.xyz is the MACE TS (step 7's ts.xyz) and ts_info.json sits next to
-it (both copied there by step 9). VASP runs through ASE with SP_VASP from
-dft/dft_settings.py (plus GPU_VASP_CHANGES when DFT_DEVICE is "gpu") plus
-DFT_SELLA_VASP_CHANGES (lwave=True, so every Sella step restarts from the
-previous wavefunction), in the vasp/ subfolder. Only the atoms in "free" of
-ts_info.json move: the band's free atoms, the region the MACE NEB converged
-in, plus any atom that vibrates in step 11. Writes next to start.xyz:
+it (both copied there by step 9). VASP runs through ASE with SP_VASP (plus
+GPU_VASP_CHANGES when DFT_DEVICE is "gpu") plus DFT_SELLA_VASP_CHANGES
+(lwave=True, so every Sella step restarts from the previous wavefunction), in
+the vasp/ subfolder. Only the atoms in "free" of ts_info.json move: the band's
+free atoms, the region the MACE NEB converged in, plus any atom that vibrates
+in step 11.
+
+Every setting comes from job_settings.py next to start.xyz, which step 9 wrote
+when it submitted the job (scripts/frozen_settings.py), not from
+scripts/settings.py or dft/dft_settings.py. Without that file the job stops at
+once. Writes next to start.xyz:
 
     sella.traj      every Sella step with its DFT energy and forces
     sella.log       Sella's log: energy, force, trust radius per step
@@ -30,6 +35,8 @@ result.json. Run again (step 9 --resume): the old sella.traj becomes
 sella.0.traj (then .1, ...) and the search continues from the last accepted
 step, with the WAVECAR still in vasp/. DFT_SELLA_STEPS counts the steps of
 every part together. Sella's Hessian estimate starts over on each resume.
+--resume keeps job_settings.py: every part runs with the same settings unless
+the file is changed by hand.
 
 result.json holds converged / fmax / n_steps; the MACE energy of start.xyz
 and the DFT energy of the very first frame (DFT at the MACE TS, before
@@ -45,7 +52,8 @@ intended initial and final states.
 Sella gets the keywords in DFT_SELLA_OPTIONS on top of its defaults (the
 trust radius rule and the move of its finite-difference Hessian: the
 defaults suit exact forces, and DFT forces have noise); result.json records
-them. A resumed part uses the options that are set when it starts.
+them. A resumed part uses the options that are in job_settings.py when it
+starts.
 
 The search itself is step 4's pyntaz.ts_sella.saddle_search, only with VASP
 as the calculator and the band's free atoms; what this file adds is what a
@@ -65,18 +73,17 @@ import shutil
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
 import numpy as np
-import settings
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.constraints import FixAtoms
 from ase.io import read, write
 from pyntaz.neb import displacements
 from pyntaz.ts_sella import saddle_search
 
-sys.path.insert(0, os.path.join(_common.REPO, "dft"))
-import dft_settings as ds  # noqa: E402
-
+WORKER = os.path.basename(__file__)
+settings = None                 # the job_settings.py of the job folder; main() reads it
 PART = "sella.%d.traj"          # an earlier part of a resumed search
 BULKY = ("WAVECAR", "CHG", "CHGCAR", "vasprun.xml", "vaspout.h5", "DOSCAR",
          "EIGENVAL", "PROCAR", "XDATCAR", "PCDAT")   # removed from vasp/ once converged
@@ -91,9 +98,9 @@ def vasp_calculator(directory):
     """ASE's Vasp with the training-set settings (plus GPU_VASP_CHANGES for
     the GPU build) plus DFT_SELLA_VASP_CHANGES."""
     from ase.calculators.vasp import Vasp
-    params = dict(ds.SP_VASP)
-    if ds.DFT_DEVICE == "gpu":
-        params.update(ds.GPU_VASP_CHANGES)
+    params = dict(settings.SP_VASP)
+    if settings.DFT_DEVICE == "gpu":
+        params.update(settings.GPU_VASP_CHANGES)
     params.update(settings.DFT_SELLA_VASP_CHANGES)
     return Vasp(directory=directory, **params), params
 
@@ -152,7 +159,9 @@ def lengths(atoms, bonds):
 
 
 def main(start_path):
+    global settings
     out_dir = os.path.dirname(os.path.abspath(start_path))
+    settings = frozen_settings.read(out_dir, WORKER)   # first: stops when it is missing
     info = load_json(os.path.join(out_dir, layout.TS_COLLECT_INFO))
     free = info["atoms"]["free"]
     n_framework = info["atoms"]["n_framework"]

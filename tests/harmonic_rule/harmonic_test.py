@@ -4,9 +4,10 @@
     python harmonic_test.py <guess folder> <state>
 
 <guess folder> holds <stem>_init.xyz and ts_bonds.json (submit.py copies
-them there). Every value of the relax comes from
-<guess folder>/<state>/params.json, which submit.py writes from the
-constants at its top. Writes into <guess folder>/<state>/:
+them there). Every value of the relax, and the MACE model with its head and
+D3 values, comes from <guess folder>/<state>/params.json, which submit.py
+writes when it submits the job. This script does not read scripts/settings.py.
+Writes into <guess folder>/<state>/:
 
     <state>.xyz / .traj / .log     MACE energy and forces without springs
     endpoint.json                  states with a "bonded" entry in their mode
@@ -30,7 +31,6 @@ sys.path.insert(0, os.path.join(REPO, "scripts"))
 
 import _common  # noqa: F401
 import layout
-import settings
 import numpy as np
 from ase.calculators.mixing import SumCalculator
 from ase.calculators.singlepoint import SinglePointCalculator
@@ -186,8 +186,8 @@ out_dir = os.path.join(guess_dir, state)
 with open(os.path.join(out_dir, PARAMS_JSON)) as handle:
     params = json.load(handle)
 mode = params["mode"]
-if not os.path.isfile(settings.MACE_MODEL):
-    sys.exit("MACE model file not found: " + settings.MACE_MODEL)
+if not os.path.isfile(params["mace_model"]):
+    sys.exit("MACE model file not found: " + params["mace_model"])
 
 xyz_name = [name for name in sorted(os.listdir(guess_dir)) if name.endswith(layout.INITIAL_GUESS_SUFFIX)][0]
 with open(os.path.join(guess_dir, layout.TS_BONDS_JSON)) as handle:
@@ -200,7 +200,7 @@ tags = {tuple(b["indices"]): "-".join(b["tags"]) for b in record["bonds"]}
 print("%s   %s   state %s   test %s" % (record["guess"], record["reaction"], state, params["test"]))
 print("framework %d atoms, adsorbate %d atoms, oxygens %s, model %s"
       % (n_framework, len(atoms) - n_framework, record["oxygens"],
-         os.path.basename(settings.MACE_MODEL)))
+         os.path.basename(params["mace_model"])))
 print("steps %s, max cycles %d, e_tol %s eV, fmax %s eV/A, free steps %d, free fmax %s eV/A"
       % (params["steps"], params["max_cycles"], params["e_tol"], params["fmax"],
          params["free_steps"], params["free_fmax"]))
@@ -208,8 +208,8 @@ for change in ("form", "break"):
     print("  %-5s bonds: length factor %s, k %s eV/A^2%s"
           % ((change,) + tuple(mode[change]) + ("" if mode[change][1] > 0 else "  (no spring)",)))
 
-calc = load_mace(settings.MACE_MODEL, head=settings.MACE_HEAD, d3=settings.MACE_D3,
-                 d3_damping=settings.D3_DAMPING, d3_xc=settings.D3_XC)
+calc = load_mace(params["mace_model"], head=params["mace_head"], d3=params["mace_d3"],
+                 d3_damping=params["d3_damping"], d3_xc=params["d3_xc"])
 result = state_relax(
     atoms, bonds, n_framework, calc, mode, sites=record["oxygens"],
     framework_radius=params["framework_radius"], steps=params["steps"],

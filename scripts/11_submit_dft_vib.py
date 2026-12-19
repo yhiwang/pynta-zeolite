@@ -11,8 +11,10 @@ with a quasi_irc/start.xyz (step 10 writes it: the MACE NEB TS). Rerun step
 10 first if step 7 collected new TSs. With F = runs/<MODEL>/<ROUND>/<FRAMEWORK>
 and T = F/DFT_TS/<site>/<i>_rxn/pair_<k>/<stem>:
 
-    T/quasi_irc/vib/job.sh   runs dft_vib_one.py
-    T/quasi_irc/vib/job.id   the SLURM id; step 10 never rewrites a TS with it
+    T/quasi_irc/vib/job.sh            runs dft_vib_one.py
+    T/quasi_irc/vib/job_settings.py   the settings of this job: the worker reads
+                                      them from here, not from the settings files
+    T/quasi_irc/vib/job.id            the SLURM id; step 10 never rewrites a TS with it
     ... and the worker's displacements/, displacements.0.traj, mode.xyz, vasp/,
     result.json there
 
@@ -27,11 +29,25 @@ Every collected TS reports one of:
                      displacements it finished
     submitted     new, sbatch accepted it (would submit: settings.SUBMIT = False)
 
-VASP settings, binary, ranks and memory come from dft/dft_settings.py (SP_VASP
-+ DFT_VIB_VASP_CHANGES), and the module, launch, POTCARs, account and
-partition from scripts/machine.py, as in step 9; DFT_DEVICE in
-dft/dft_settings.py picks the CPU or the GPU build of VASP in the same way
-(a one-GPU job, with GPU_VASP_CHANGES added). Disk: each running job
+job_settings.py (scripts/frozen_settings.py) holds what the worker reads:
+DFT_VIB_DELTA, DFT_VIB_IMAG_CUTOFF, DFT_VIB_VASP_CHANGES, DFT_VIB_KEEP_WAVECAR,
+SP_VASP, DFT_DEVICE and GPU_VASP_CHANGES, as they are in scripts/settings.py and
+dft/dft_settings.py when a new job is submitted. After that an edit of the
+settings files does not change the job. This script never writes over a
+job_settings.py: --resume keeps it, so a job continues with the values it
+started with. To run a stopped job again with another value (nelm, for
+example), change the value in its job_settings.py, then --resume. A line under
+the job tells when a kept file is not equal to the settings files now. A
+stopped job with no job_settings.py (submitted before this rule, or the file
+was deleted) gets a new one from the settings files, but only after you answer
+yes to a question; with no, nothing is submitted.
+
+VASP binary, ranks and memory come from dft/dft_settings.py, and the module,
+launch, POTCARs, account and partition from scripts/machine.py, as in step 9;
+they go into job.sh, which is written again at every submit. DFT_DEVICE picks
+the CPU or the GPU build of VASP in the same way (a one-GPU job, with
+GPU_VASP_CHANGES added); job.sh takes it from the job_settings.py of the job,
+so the job script and the worker agree. Disk: each running job
 keeps a WAVECAR in vasp/. job.sh deletes the big VASP files
 (layout.DFT_VIB_BULKY) after every exit, finished or failed, unless
 DFT_VIB_KEEP_WAVECAR; a job killed at the time limit keeps them for --resume.
@@ -41,9 +57,9 @@ no limit). Jobs carry --no-requeue: after a node failure SLURM does not start
 a job again by itself (the first copy can still be running in the same
 folder); --resume submits it again.
 
-settings.SUBMIT = False writes everything but submits nothing (dry run).
-Each job runs scripts/dft_vib_one.py from this checkout, so keep it where it
-is until the jobs have started.
+settings.SUBMIT = False writes job.sh but no job_settings.py, and submits
+nothing (dry run). Each job runs scripts/dft_vib_one.py from this checkout, so
+keep it where it is until the jobs have started.
 """
 
 import csv
@@ -54,6 +70,7 @@ import sys
 from collections import Counter, defaultdict
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
 import machine
 import settings
@@ -62,6 +79,9 @@ sys.path.insert(0, os.path.join(_common.REPO, "dft"))
 import dft_settings as ds  # noqa: E402
 
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dft_vib_one.py")
+WORKER_NAME = os.path.basename(WORKER)
+SOURCES = {"settings": settings, "dft_settings": ds}     # what job_settings.py is written from
+SCRIPT = "scripts/" + os.path.basename(__file__)
 RESUME_FLAG = "--resume"
 REQUIRED_SETTINGS = ("DFT_VIB_DELTA", "DFT_VIB_IMAG_CUTOFF", "DFT_VIB_VASP_CHANGES",
                      "DFT_VIB_KEEP_WAVECAR", "DFT_VIB_LANES", "DFT_VIB_SLURM_TIME")
@@ -99,6 +119,7 @@ def check_setup():
                         os.path.join(machine.VASP_PP_PATH, "potpaw_PBE"))):
         if not os.path.exists(path):
             sys.exit("%s does not exist: %s" % (name, path))
+    frozen_settings.current(WORKER_NAME, SOURCES)     # stops when the worker would miss a setting
 
 
 def parse_args(argv):
@@ -109,14 +130,16 @@ def parse_args(argv):
     return RESUME_FLAG in argv
 
 
-def job_script(name, lane=None):
-    """With a ``lane`` the job is named dv_lane<NN> and waits for the previous
+def job_script(name, job, lane=None):
+    """``job`` holds DFT_DEVICE and DFT_VIB_KEEP_WAVECAR of this job (its
+    job_settings.py), so job.sh and the worker use the same two values. With a
+    ``lane`` the job is named dv_lane<NN> and waits for the previous
     job of that name (--dependency=singleton): at most DFT_VIB_LANES run at
     once. Unless DFT_VIB_KEEP_WAVECAR, the job deletes the big VASP files when
     the worker exits, finished or failed."""
     if lane is not None:
         name = "dv_lane%02d" % lane
-    if ds.DFT_DEVICE == "gpu":      # one GPU, one MPI rank, threads on the CPUs of the job
+    if job.DFT_DEVICE == "gpu":     # one GPU, one MPI rank, threads on the CPUs of the job
         header = machine.sbatch_header(machine.GPU_CPUS, machine.GPU_MEMORY,
                                        settings.DFT_VIB_SLURM_TIME, name=name, gpu=True)
         setup, launch = machine.VASP_GPU_SETUP, machine.VASP_GPU_LAUNCH
@@ -135,7 +158,7 @@ def job_script(name, lane=None):
                            "pp": machine.VASP_PP_PATH, "repo": _common.REPO,
                            "python": machine.PYTHON, "worker": WORKER,
                            "start": os.path.join(os.pardir, layout.TS_START),
-                           "cleanup": "" if settings.DFT_VIB_KEEP_WAVECAR else
+                           "cleanup": "" if job.DFT_VIB_KEEP_WAVECAR else
                            "# the big VASP files, after every exit\nrm -f %s" % " ".join(
                                os.path.join(layout.DFT_VIB_VASP, n)
                                for n in layout.DFT_VIB_BULKY)}
@@ -156,11 +179,35 @@ def queued_ids():
     return {line.strip() for line in out.splitlines() if line.strip()}
 
 
+def job_state(job_dir, in_queue):
+    """(state, SLURM id) of one job folder: "done" (result.json), "new" (no
+    job.id), "in the queue", or "stopped" (job.id, the job is gone, no
+    result.json). Without squeue (in_queue None) a job with an id counts as in
+    the queue."""
+    if os.path.isfile(os.path.join(job_dir, layout.TS_SELLA_RESULT)):
+        return "done", None
+    id_path = os.path.join(job_dir, layout.JOB_ID)
+    if not os.path.isfile(id_path):
+        return "new", None
+    with open(id_path) as handle:
+        job_id = handle.read().strip()
+    if in_queue is None or job_id in in_queue:
+        return "in the queue", job_id
+    return "stopped", job_id
+
+
 def prepare(job_dir, row, lane=None):
-    """job.sh in job_dir; the start (../start.xyz) is step 10's and never changes here."""
+    """job_settings.py and job.sh in job_dir; the start (../start.xyz) is step
+    10's and never changes here. A job_settings.py that is there is kept; a
+    new one is written only when this run submits (not in a dry run). Returns
+    the names in which a kept file is not equal to the settings files now
+    (None: no kept file)."""
     os.makedirs(job_dir, exist_ok=True)
+    kept = frozen_settings.prepare(job_dir, WORKER_NAME, SOURCES, SCRIPT, settings.SUBMIT)
+    job = frozen_settings.values_for(job_dir, WORKER_NAME, SOURCES)
     with open(os.path.join(job_dir, layout.JOB_SCRIPT), "w") as handle:
-        handle.write(job_script(job_name(row), lane))
+        handle.write(job_script(job_name(row), job, lane))
+    return kept
 
 
 def submit(job_dir):
@@ -197,6 +244,7 @@ def main():
     status = Counter()
     lanes = settings.DFT_VIB_LANES
     n_new = 0
+    n_other = 0                     # jobs that keep a job_settings.py with other values
     n_collected = 0
     by_reaction = defaultdict(list)
     for row in rows:
@@ -204,35 +252,42 @@ def main():
         if os.path.isfile(start):
             by_reaction[int(row["reaction"])].append(row)
             n_collected += 1
+
+    def folder(row):
+        return os.path.join(dft_ts, row["id"], layout.QUASI_IRC_DIR, layout.DFT_VIB_DIR)
+
+    # a stopped job continues from its displacements: it gets a new
+    # job_settings.py only after a yes, asked once, before anything is submitted
+    if resume and settings.SUBMIT:
+        no_file = [row["id"] for index in sorted(by_reaction) for row in by_reaction[index]
+                   if job_state(folder(row), in_queue)[0] == "stopped"
+                   and not frozen_settings.exists(folder(row))]
+        if no_file and not frozen_settings.confirm_new(no_file, WORKER_NAME):
+            sys.exit("nothing submitted")
+
     for index in sorted(by_reaction):
         print("R%-3d %s" % (index, by_reaction[index][0]["reaction_name"]))
         for row in by_reaction[index]:
-            job_dir = os.path.join(dft_ts, row["id"], layout.QUASI_IRC_DIR,
-                                   layout.DFT_VIB_DIR)
+            job_dir = folder(row)
             label = "%-58s" % row["id"]
-            result_path = os.path.join(job_dir, layout.TS_SELLA_RESULT)
-            id_path = os.path.join(job_dir, layout.JOB_ID)
-            if os.path.isfile(result_path):
-                with open(result_path) as handle:
+            state, job_id = job_state(job_dir, in_queue)
+            if state == "done":
+                with open(os.path.join(job_dir, layout.TS_SELLA_RESULT)) as handle:
                     result = json.load(handle)
                 status["done"] += 1
                 print("  done          %s  %s" % (label, describe(result)))
                 continue
-            again = False
-            if os.path.isfile(id_path):
-                with open(id_path) as handle:
-                    job_id = handle.read().strip()
-                if in_queue is None or job_id in in_queue:
-                    status["in the queue"] += 1
-                    print("  in the queue  %s  job %s" % (label, job_id))
-                    continue
-                if not resume:
-                    status["stopped"] += 1
-                    print("  stopped       %s  job %s (rerun with %s)"
-                          % (label, job_id, RESUME_FLAG))
-                    continue
-                again = True
-            prepare(job_dir, row, None if not lanes else n_new % lanes)
+            if state == "in the queue":
+                status["in the queue"] += 1
+                print("  in the queue  %s  job %s" % (label, job_id))
+                continue
+            if state == "stopped" and not resume:
+                status["stopped"] += 1
+                print("  stopped       %s  job %s (rerun with %s)"
+                      % (label, job_id, RESUME_FLAG))
+                continue
+            again = state == "stopped"
+            kept = prepare(job_dir, row, None if not lanes else n_new % lanes)
             n_new += 1
             word = "resubmitted" if again else "submitted"
             if settings.SUBMIT:
@@ -243,14 +298,21 @@ def main():
                 plain = word.replace("ted", "")          # submit / resubmit
                 status["would " + plain] += 1
                 print("  would %-8s %s" % (plain, label))
+            if kept:
+                n_other += 1
+                print("  %-13s %s" % ("", frozen_settings.kept_note(kept)))
 
     print("\n%d TSs collected by step 10 (%d rows of %s without quasi_irc/%s)"
           % (n_collected, len(rows) - n_collected, layout.TS_COLLECT_CSV, layout.TS_START))
     print(", ".join("%s %d" % item for item in sorted(status.items())))
     if status["stopped"]:
         print("%d stopped: check one job.err, then rerun with %s" % (status["stopped"], RESUME_FLAG))
+    if n_other:
+        print("%d job(s) keep a %s that is not equal to the settings files now: "
+              "see the lines above" % (n_other, frozen_settings.FILENAME))
     if not settings.SUBMIT:
-        print("dry run: job.sh written, nothing submitted (settings.SUBMIT = False)")
+        print("dry run: job.sh written, no %s, nothing submitted (settings.SUBMIT = False)"
+              % frozen_settings.FILENAME)
 
 
 if __name__ == "__main__":

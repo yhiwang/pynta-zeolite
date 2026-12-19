@@ -4,11 +4,16 @@ the worker that job.sh runs (step 3 writes the job).
 
     python ts_harmonic_one.py <stem>_init.xyz <state>
 
-<state> is a key of settings.TS_HARMONIC_MODES: "ts" (springs on every
-forming and breaking bond), "initial" (breaking bonds only, then a
-spring-free relax) or "final" (forming bonds only, then a spring-free
-relax). Reads ts_bonds.json next to the input (written by step 3). Writes,
-into layout.harmonic_job_dir(<guess folder>, state):
+<state> is a key of TS_HARMONIC_MODES: "ts" (springs on every forming and
+breaking bond), "initial" (breaking bonds only, then a spring-free relax) or
+"final" (forming bonds only, then a spring-free relax). Reads ts_bonds.json
+next to the input (written by step 3).
+
+Every setting, the MACE model too, comes from job_settings.py in the job
+folder, which step 3 wrote when it submitted the job
+(scripts/frozen_settings.py), not from scripts/settings.py. Without that file
+the job stops at once. The job folder is
+layout.harmonic_job_dir(<guess folder>, state); the job writes into it:
 
     ts        ts_harmonic.xyz / .traj / .log       in the guess folder
     initial   initial/initial.xyz / .traj / .log, initial/endpoint.json
@@ -24,22 +29,26 @@ import os
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
-import settings
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.io import read, write
 from pyntaz.harmonic_relax import load_mace, state_relax
 
+WORKER = os.path.basename(__file__)
+settings = None                 # the job_settings.py of the job folder; main() reads it
+
 
 def main(xyz_path, state):
+    global settings
+    guess_dir = os.path.dirname(os.path.abspath(xyz_path))
+    out_dir = layout.harmonic_job_dir(guess_dir, state)     # the job folder
+    settings = frozen_settings.read(out_dir, WORKER)   # first: stops when it is missing
     if state not in settings.TS_HARMONIC_MODES:
         sys.exit("unknown state %r, expected one of %s" % (state, list(settings.TS_HARMONIC_MODES)))
     if not os.path.isfile(settings.MACE_MODEL):
         sys.exit("MACE model file not found: " + settings.MACE_MODEL)
     mode = settings.TS_HARMONIC_MODES[state]
-    guess_dir = os.path.dirname(os.path.abspath(xyz_path))
-    out_dir = layout.harmonic_job_dir(guess_dir, state)
-    os.makedirs(out_dir, exist_ok=True)
     structure, trajectory, logfile = layout.harmonic_files(state)
     with open(os.path.join(guess_dir, layout.TS_BONDS_JSON)) as handle:
         record = json.load(handle)

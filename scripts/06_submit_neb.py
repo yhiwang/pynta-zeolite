@@ -4,6 +4,7 @@ built (see pyntaz/neb.py).
 
     <RUN_DIR>/NEB/<i>_rxn/pair_<k>/<stem>/band.traj   from step 5, the input
     <RUN_DIR>/NEB/<i>_rxn/pair_<k>/<stem>/job.sh      runs scripts/neb_one.py
+    <RUN_DIR>/NEB/<i>_rxn/pair_<k>/<stem>/job_settings.py   the settings of the job
 
 The job runs in the guess folder and writes neb.traj, neb.log,
 neb_band.traj, neb.png and, last, neb_result.json there.
@@ -15,9 +16,19 @@ if you changed the band settings. NEB_REACTIONS picks reactions and
 NEB_MAX_PER_REACTION keeps only the lowest-barrier guesses of each (Ea_fwd
 from step 5's neb.json, MACE).
 
-settings.SUBMIT = False writes job.sh but submits nothing (dry run). Each
-job runs scripts/neb_one.py from this checkout, so keep it where it is
-until the jobs have started.
+settings.SUBMIT = False writes job.sh but no job_settings.py, and submits
+nothing (dry run). Each job runs scripts/neb_one.py from this checkout, so
+keep it where it is until the jobs have started.
+
+Each job folder also gets job_settings.py (scripts/frozen_settings.py): the
+settings scripts/neb_one.py reads, the MACE model too, as they are in
+scripts/settings.py when the job is submitted. The job reads only that file,
+so an edit of settings.py does not change a job that waits in the queue. This
+script never writes over a job_settings.py: after you delete job.id to submit
+a job again, the job keeps the file. Change a value in the file to run that
+job with another value, or delete the file to get the values of settings.py
+as they are now. A line under the job tells when a kept file is not equal to
+settings.py now.
 """
 
 import json
@@ -26,11 +37,15 @@ import subprocess
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
 import machine
 import settings
 
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "neb_one.py")
+WORKER_NAME = os.path.basename(WORKER)
+SOURCES = {"settings": settings}     # what job_settings.py is written from
+SCRIPT = "scripts/" + os.path.basename(__file__)
 
 JOB_TEMPLATE = """#!/bin/bash
 %(header)s
@@ -38,26 +53,17 @@ JOB_TEMPLATE = """#!/bin/bash
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export PYTHONPATH=%(repo)s:$PYTHONPATH
-# the model this job was submitted with (settings.py reads these)
-export PYNTAZ_JOB_MODEL=%(model)s
-export PYNTAZ_JOB_HEAD=%(head)s
-export PYNTAZ_JOB_D3=%(d3)s
 
 # the env python directly: `conda activate` fails silently in batch jobs
 %(python)s %(worker)s %(band)s
 """
-
-# written into every job.sh, so a queued job keeps its model
-MODEL_FIELDS = {"model": settings.MACE_MODEL, "head": settings.MACE_HEAD or "",
-                "d3": "1" if settings.MACE_D3 else "0"}
-
 
 def job_script(name):
     return JOB_TEMPLATE % {"header": machine.sbatch_header(settings.NEB_SLURM_CORES,
                                                      settings.SLURM_MEMORY,
                                                      settings.NEB_SLURM_TIME, name=name),
                            "repo": _common.REPO, "python": machine.PYTHON,
-                           "worker": WORKER, "band": layout.NEB_BAND, **MODEL_FIELDS}
+                           "worker": WORKER, "band": layout.NEB_BAND}
 
 
 def load(path):
@@ -92,6 +98,8 @@ for name, path in missing_machine_paths():
     print("%s does not exist: %s" % (name, path))
 if missing_machine_paths():
     sys.exit("fix scripts/settings.py or scripts/machine.py")
+frozen_settings.current(WORKER_NAME, SOURCES)     # stops when the worker would miss a setting
+n_other = 0                     # jobs that keep a job_settings.py with other values
 
 for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FRAMEWORK, settings.SITES):
     run = layout.RunLayout(run_dir)
@@ -137,6 +145,7 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
 
             with open(os.path.join(folder, layout.JOB_SCRIPT), "w") as handle:
                 handle.write(job_script("neb%d_%s" % (index, relative.split(os.sep)[0][-2:])))
+            kept = frozen_settings.prepare(folder, WORKER_NAME, SOURCES, SCRIPT, settings.SUBMIT)
             if settings.SUBMIT:
                 out = subprocess.run(["sbatch", "--chdir=" + folder, layout.JOB_SCRIPT],
                                      capture_output=True, text=True)
@@ -147,6 +156,9 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
                     handle.write(out.stdout.strip().split()[-1] + "\n")
             else:
                 print("  would submit   %s" % label)
+            if kept:
+                n_other += 1
+                print("      %s" % frozen_settings.kept_note(kept))
             counts["submit"] += 1
 
         print("  %d %s, %d already done, %d in the queue, %d over NEB_MAX_PER_REACTION"
@@ -160,3 +172,7 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
              totals["done"], totals["queued"], totals["capped"], run.neb))
     if verdicts:
         print("verdicts so far: " + ", ".join("%s %d" % item for item in sorted(verdicts.items())))
+
+if n_other:
+    print("\n%d job(s) keep a %s that is not equal to settings.py now: see the lines above"
+          % (n_other, frozen_settings.FILENAME))

@@ -23,10 +23,14 @@ check.csv there (the columns are in that script's docstring):
 
 A job whose check.csv exists is skipped, and so is one submitted before
 whose job has not finished (job.id is in its folder; delete job.id to
-submit a failed one again). job.sh holds the structure file, the model
-files and the run it was submitted for, so the settings can change while
-the job waits. Each job runs check_models_one.py from this checkout, so
-keep it where it is until the jobs have started.
+submit a failed one again). job.sh holds the structure file and the model
+files, and job_settings.py in the job folder (scripts/frozen_settings.py)
+holds the run the job was submitted for: MODEL, ROUND and FRAMEWORK. The
+worker reads only that file, so the settings can change while the job waits.
+This script never writes over a job_settings.py; a line tells when a kept
+file is not equal to scripts/settings.py now. CHECK_SUBMIT = False writes
+job.sh but no job_settings.py. Each job runs check_models_one.py from this
+checkout, so keep it where it is until the jobs have started.
 """
 
 import os
@@ -34,12 +38,16 @@ import subprocess
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import ft_settings as fs
 import layout
 import machine
 import settings
 
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_models_one.py")
+WORKER_NAME = os.path.basename(WORKER)
+SOURCES = {"settings": settings}     # what job_settings.py is written from
+SCRIPT = "mace_ft/" + os.path.basename(__file__)
 
 JOB_TEMPLATE = """#!/bin/bash
 %(header)s
@@ -47,10 +55,6 @@ JOB_TEMPLATE = """#!/bin/bash
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export PYTHONPATH=%(repo)s:$PYTHONPATH
-# the run this job was submitted for (settings.py reads these)
-export PYNTAZ_JOB_MODEL_NAME=%(model)s
-export PYNTAZ_JOB_ROUND=%(round)s
-export PYNTAZ_JOB_FRAMEWORK=%(framework)s
 
 # the env python directly: `conda activate` fails silently in batch jobs
 %(python)s %(worker)s %(structures)s %(models)s
@@ -72,6 +76,7 @@ if len(models) < 2:
 for name, path in (("PYTHON", machine.PYTHON), ("WORKER", WORKER)):
     if not os.path.exists(path):
         sys.exit("%s does not exist: %s" % (name, path))
+frozen_settings.current(WORKER_NAME, SOURCES)     # stops when the worker would miss a setting
 
 jobs = []                # (job name, structure file)
 if fs.CHECK_TARGET == "test":
@@ -117,8 +122,10 @@ for name, structures in jobs:
             "header": machine.sbatch_header(fs.CHECK_SLURM_CORES, fs.CHECK_SLURM_MEMORY,
                                             fs.CHECK_SLURM_TIME, name="chk_" + name),
             "repo": _common.REPO, "python": machine.PYTHON, "worker": WORKER,
-            "model": settings.MODEL, "round": settings.ROUND, "framework": settings.FRAMEWORK,
             "structures": os.path.abspath(structures), "models": " ".join(models)})
+    kept = frozen_settings.prepare(job_dir, WORKER_NAME, SOURCES, SCRIPT, fs.CHECK_SUBMIT)
+    if kept:
+        print("  %s: %s" % (name, frozen_settings.kept_note(kept)))
     if fs.CHECK_SUBMIT:
         result = subprocess.run(["sbatch", layout.JOB_SCRIPT], cwd=job_dir,
                                 capture_output=True, text=True)

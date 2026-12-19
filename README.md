@@ -107,7 +107,11 @@ is not interpreted ...` (from ASE reading the cif).
   in the repo; set `PYNTAZ_MODEL` (step 2).
 - **A job was submitted but never finished.** Steps 3, 4 and `dft/` write
   `job.id` and skip folders that have one. Check `job.err`, then delete
-  `job.id` (or the folder) to resubmit.
+  `job.id` (or the folder) to resubmit. The job keeps its `job_settings.py`
+  (see [Settings](#settings)).
+- **`no job_settings.py in ...` in `job.err`.** The job was submitted before
+  the `job_settings.py` rule, or the file was deleted. Submit the job again
+  with the submit script of its step.
 - **`import openmm` fails.** Only `archive/openmm/02_openmm_restrain.py` needs it.
 
 ---
@@ -297,6 +301,39 @@ are the ones you will actually change.
 `SLURM_MEMORY` is shared by steps 3, 4 and 6, which set their own core
 count and wall time. The account, partition and env Python come from
 `scripts/machine.py`.
+
+### The settings of a submitted job: `job_settings.py`
+
+A submit script writes `job_settings.py` into the job folder, next to
+`job.sh`, just before `sbatch`. The file holds the values that the worker of
+the job reads, as they are in the settings files at that time. The worker
+reads only this file. So an edit of `scripts/settings.py` or
+`dft/dft_settings.py` does not change a job that waits in the queue
+(`scripts/frozen_settings.py` has the list of names for each worker).
+
+| job | file |
+|---|---|
+| step 0 cell relax, steps 3, 4, 6, 9, 11, `mace_ft/03` | `job_settings.py` in the job folder |
+| step 5 as a job (`05_submit_collect_neb.py`) | `runs/<MODEL>/<ROUND>/<FRAMEWORK>/job_settings.py` |
+| step 8, `dft/03`, `dft/04` | none: VASP reads the `INCAR`, `KPOINTS`, `POSCAR` in the job folder |
+| `mace_ft/01` | none: MACE reads the `config.yaml` in the job folder |
+
+- A script never writes over a `job_settings.py`. A job that is submitted
+  again (`--resume`, or after you deleted `job.id`) keeps its file.
+- To run one job again with another value, change the value in its
+  `job_settings.py`. To get the values of the settings files as they are now,
+  delete the file.
+- When a script keeps a file that is not equal to the settings files now, it
+  prints a line with the names.
+- A stopped job of step 0, 9 or 11 with no `job_settings.py` gets a new one
+  only after you answer `yes` to a question.
+- A dry run (`SUBMIT = False`) writes `job.sh` but no `job_settings.py`.
+- A job with no `job_settings.py` stops at once with an error.
+- The SLURM values, the modules and the paths of `scripts/machine.py` are in
+  `job.sh`, not in `job_settings.py`. A script writes `job.sh` again at each
+  submit.
+- The file freezes the values, not the code: a job runs the worker,
+  `scripts/layout.py` and `pyntaz/` of the checkout as they are when it starts.
 
 ### Per step
 

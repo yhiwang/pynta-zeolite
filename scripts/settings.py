@@ -62,8 +62,9 @@ PIPELINE_MODEL = 1     # round1 and later: the model that runs the steps (models
 REACTIONS = "reaction.yaml"
 
 
-# a step 5 job keeps the run it was submitted for (scripts/05_submit_collect_neb.py
-# writes these into its job script), so MODEL can change while the job waits
+# the run for one command, with no edit of this file:
+#   PYNTAZ_JOB_FRAMEWORK=MFI python scripts/03_submit_harmonic.py
+# (a submitted job does not use these: it reads the job_settings.py of its job folder)
 MODEL = os.environ.get("PYNTAZ_JOB_MODEL_NAME", MODEL)
 ROUND = os.environ.get("PYNTAZ_JOB_ROUND", ROUND)
 FRAMEWORK = os.environ.get("PYNTAZ_JOB_FRAMEWORK", FRAMEWORK)
@@ -130,9 +131,10 @@ SUBMIT = True                   # False: write job dirs + job.sh only (dry run)
 D3_DAMPING = "bj"               # D3(BJ), as ivdw = 12 in the VASP runs
 D3_XC = "pbe"                   # D3 parameters of the functional the model reproduces
 
-# the model of MODEL and ROUND. Every job.sh sets PYNTAZ_JOB_MODEL,
-# PYNTAZ_JOB_HEAD and PYNTAZ_JOB_D3, so a queued job keeps the model it was
-# submitted with even after MODEL is changed for the next submission
+# the model of MODEL and ROUND. A submit script writes these three values into
+# the job_settings.py of each job (scripts/frozen_settings.py), so a queued job
+# keeps the model it was submitted with even after MODEL is changed for the
+# next submission. The PYNTAZ_JOB_* variables can still be set by hand
 if ROUND == "round0":
     _model = dict(MODELS[MODEL]["round0"])
     _model["file"] = os.path.join(REPO, "models", _model["file"])

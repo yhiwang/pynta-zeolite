@@ -12,9 +12,11 @@ Every value of the relax is a constant below. For each raw guess it copies
 and writes <state>/params.json (the values below) and <state>/job.sh there,
 then submits it. Each job runs harmonic_test.py with the model and round of
 the first two parts of its path, not the MODEL line of settings.py. SLURM
-and D3 values are the ones in scripts/settings.py. settings.SUBMIT = False
-writes the files without submitting. A second run with the same TEST
-overwrites the results; change TEST to keep both.
+and D3 values are the ones in scripts/settings.py. params.json also holds the
+model file, its head and the D3 values, so the job reads nothing from
+scripts/settings.py: an edit there does not change a job that waits in the
+queue. settings.SUBMIT = False writes the files without submitting. A second
+run with the same TEST overwrites the results; change TEST to keep both.
 """
 
 import json
@@ -67,10 +69,6 @@ JOB_TEMPLATE = """#!/bin/bash
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export PYTHONPATH=%(repo)s:$PYTHONPATH
-# the model of this guess (settings.py reads these)
-export PYNTAZ_JOB_MODEL=%(model)s
-export PYNTAZ_JOB_HEAD=%(head)s
-export PYNTAZ_JOB_D3=%(d3)s
 
 %(python)s %(worker)s %(guess)s %(state)s
 """
@@ -111,15 +109,18 @@ for source, entry, model, source_dir, inputs, guess_dir in guesses:
             json.dump({"test": TEST, "source": source, "state": state, "mode": MODES[state],
                        "steps": STEPS, "max_cycles": MAX_CYCLES, "e_tol": E_TOL, "fmax": FMAX,
                        "free_steps": FREE_STEPS, "free_fmax": FREE_FMAX,
-                       "framework_radius": FRAMEWORK_RADIUS, "bond_cutoff": BOND_CUTOFF},
+                       "framework_radius": FRAMEWORK_RADIUS, "bond_cutoff": BOND_CUTOFF,
+                       # the model of this guess and the D3 values of settings.py
+                       "mace_model": model, "mace_head": entry["head"],
+                       "mace_d3": entry["d3"], "d3_damping": settings.D3_DAMPING,
+                       "d3_xc": settings.D3_XC},
                       handle, indent=2)
         job_script = os.path.join(job_dir, layout.JOB_SCRIPT)
         with open(job_script, "w") as handle:
             handle.write(JOB_TEMPLATE % {
                 "header": machine.sbatch_header(settings.TS_HARMONIC_SLURM_CORES, settings.SLURM_MEMORY,
                                                 settings.TS_HARMONIC_SLURM_TIME, name="rule_" + state),
-                "repo": REPO, "model": model, "head": entry["head"] or "",
-                "d3": "1" if entry["d3"] else "0", "python": machine.PYTHON,
+                "repo": REPO, "python": machine.PYTHON,
                 "worker": WORKER, "guess": guess_dir, "state": state})
         if not settings.SUBMIT:
             print("  %-7s job.sh written, not submitted" % state)

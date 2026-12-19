@@ -17,6 +17,7 @@ TS_unique), and every guess step 2 kept:
     <RUN_DIR>/TS_harmonic/<i>_rxn/pair_<k>/<stem>/ts_bonds.json     reacting bonds
     <RUN_DIR>/TS_harmonic/<i>_rxn/pair_<k>/<stem>/job.sh            ts job
     <RUN_DIR>/TS_harmonic/<i>_rxn/pair_<k>/<stem>/<state>/job.sh    initial / final jobs
+    ... and job_settings.py next to every job.sh: the settings of that job
 
 The ts job runs in the guess folder itself, where step 4 looks for
 ts_harmonic.xyz; the other states each get their own subfolder.
@@ -26,12 +27,22 @@ guess, worked out here from the reaction graph so the job needs no RMG.
 Every guess is checked against the graph first (atom count, and the element
 at every mapped index); a guess that fails is reported and not submitted.
 
-settings.SUBMIT = False writes everything but job submission (dry run).
-A state that already has its result is skipped, and so is one submitted
-before whose job has not finished (job.id is in its folder; delete job.id,
-or the state's subfolder, to resubmit a failed one). Each job runs
-scripts/harmonic_one.py from this checkout, so keep it where it is until
+settings.SUBMIT = False writes job.sh but no job_settings.py, and submits
+nothing (dry run). A state that already has its result is skipped, and so is
+one submitted before whose job has not finished (job.id is in its folder;
+delete job.id, or the state's subfolder, to resubmit a failed one). Each job
+runs scripts/harmonic_one.py from this checkout, so keep it where it is until
 the jobs have started.
+
+Each job folder also gets job_settings.py (scripts/frozen_settings.py): the
+settings scripts/harmonic_one.py reads, the MACE model too, as they are in
+scripts/settings.py when the job is submitted. The job reads only that file,
+so an edit of settings.py does not change a job that waits in the queue. This
+script never writes over a job_settings.py: after you delete job.id to submit
+a job again, the job keeps the file. Change a value in the file to run that
+job with another value, or delete the file to get the values of settings.py
+as they are now. A line under the job tells when a kept file is not equal to
+settings.py now.
 """
 
 import json
@@ -41,6 +52,7 @@ import subprocess
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
 import machine
 import settings
@@ -50,6 +62,9 @@ from pyntaz.ts_graph import TSGraph
 from pyntaz.harmonic_relax import check_atom_order, guess_bond_indices
 
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "harmonic_one.py")
+WORKER_NAME = os.path.basename(WORKER)
+SOURCES = {"settings": settings}     # what job_settings.py is written from
+SCRIPT = "scripts/" + os.path.basename(__file__)
 
 JOB_TEMPLATE = """#!/bin/bash
 %(header)s
@@ -57,19 +72,10 @@ JOB_TEMPLATE = """#!/bin/bash
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export PYTHONPATH=%(repo)s:$PYTHONPATH
-# the model this job was submitted with (settings.py reads these)
-export PYNTAZ_JOB_MODEL=%(model)s
-export PYNTAZ_JOB_HEAD=%(head)s
-export PYNTAZ_JOB_D3=%(d3)s
 
 # the env python directly: `conda activate` fails silently in batch jobs
 %(python)s %(worker)s %(xyz)s %(state)s
 """
-
-# written into every job.sh, so a queued job keeps its model
-MODEL_FIELDS = {"model": settings.MACE_MODEL, "head": settings.MACE_HEAD or "",
-                "d3": "1" if settings.MACE_D3 else "0"}
-
 
 def job_script(name, xyz_name, state):
     """Text of job.sh for one guess and state; ``xyz_name`` is relative to
@@ -78,8 +84,7 @@ def job_script(name, xyz_name, state):
                                                      settings.SLURM_MEMORY,
                                                      settings.TS_HARMONIC_SLURM_TIME, name=name),
                            "repo": _common.REPO, "python": machine.PYTHON,
-                           "worker": WORKER, "xyz": xyz_name, "state": state,
-                           **MODEL_FIELDS}
+                           "worker": WORKER, "xyz": xyz_name, "state": state}
 
 
 def missing_machine_paths():
@@ -94,6 +99,8 @@ for name, path in missing_machine_paths():
     print("%s does not exist: %s" % (name, path))
 if missing_machine_paths():
     sys.exit("fix scripts/settings.py or scripts/machine.py")
+frozen_settings.current(WORKER_NAME, SOURCES)     # stops when the worker would miss a setting
+n_other = 0                     # jobs that keep a job_settings.py with other values
 
 for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FRAMEWORK, settings.SITES):
     run = layout.RunLayout(run_dir)
@@ -177,6 +184,7 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
                 xyz_arg = os.path.relpath(os.path.join(guess_dir, xyz_name), job_dir)
                 with open(os.path.join(job_dir, layout.JOB_SCRIPT), "w") as handle:
                     handle.write(job_script("tsh%d_%s%s" % (index, pair[-2:], state[0]), xyz_arg, state))
+                kept = frozen_settings.prepare(job_dir, WORKER_NAME, SOURCES, SCRIPT, settings.SUBMIT)
                 if settings.SUBMIT:
                     result = subprocess.run(["sbatch", "--chdir=" + job_dir, layout.JOB_SCRIPT],
                                             capture_output=True, text=True)
@@ -187,6 +195,9 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
                         handle.write(result.stdout.strip().split()[-1] + "\n")
                 else:
                     print("  would submit   %s" % tag)
+                if kept:
+                    n_other += 1
+                    print("      %s" % frozen_settings.kept_note(kept))
                 counts["submit"] += 1
 
         print("  %d jobs %s, %d already done, %d in the queue, %d not submitted"
@@ -200,3 +211,7 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
     print("\n%d jobs %s, %d already done, %d in the queue, %d not submitted  (%s)"
           % (n_jobs, "submitted" if settings.SUBMIT else "would be submitted",
              n_done, n_queued, n_bad, run.ts_harmonic))
+
+if n_other:
+    print("\n%d job(s) keep a %s that is not equal to settings.py now: see the lines above"
+          % (n_other, frozen_settings.FILENAME))

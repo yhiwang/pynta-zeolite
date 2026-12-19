@@ -2,6 +2,15 @@
 """Step 5 -- collect the initial state, TS and final state of every guess
 that has all three into NEB/, and list the activation energies they give.
 
+    python scripts/05_collect_neb.py                  # by hand, on the login node
+    python scripts/05_collect_neb.py <job folder>     # what the step 5 job runs
+
+By hand the settings come from scripts/settings.py. The job of
+scripts/05_submit_collect_neb.py gives the folder of its job_settings.py
+(runs/<MODEL>/<ROUND>/<FRAMEWORK>/) and every setting, MODEL, ROUND, FRAMEWORK
+and SITES too, comes from that file (scripts/frozen_settings.py); without the
+file the job stops at once.
+
 A guess is collected only when
     initial   TS_harmonic/.../initial/endpoint.json: verdict ok, free relax converged
     final     TS_harmonic/.../final/endpoint.json:   verdict ok, free relax converged
@@ -38,8 +47,8 @@ A guess folder that already has neb.json keeps its three structures, but
 its energies still go into the table; delete the folder to collect it
 again. Its band is rebuilt whenever the four NEB band settings change, as
 long as the NEB has not been submitted (no job.id, no neb_result.json);
-a submitted band is never touched. Submits nothing; runs on the login node
-(the IDPP interpolation takes a few seconds per guess).
+a submitted band is never touched. Submits nothing (the IDPP interpolation
+takes a few seconds per guess).
 """
 
 import csv
@@ -49,10 +58,17 @@ import shutil
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
-import settings
 from ase.io import read, write
 from pyntaz.neb import build_band
+
+if len(sys.argv) > 2:
+    sys.exit(__doc__)
+if len(sys.argv) == 2:          # the step 5 job: the job_settings.py of that folder
+    settings = frozen_settings.read(sys.argv[1], os.path.basename(__file__))
+else:                           # by hand: the settings files as they are now
+    import settings
 
 BARRIERS_CSV = "barriers.csv"
 BARRIERS_PNG = "barriers.png"

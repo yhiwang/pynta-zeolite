@@ -5,8 +5,11 @@ job).
 
     python neb_one.py band.traj
 
-Reads band.json and neb.json next to the band (step 5 wrote both). Writes
-next to it:
+Reads band.json and neb.json next to the band (step 5 wrote both). Every
+setting, the MACE model too, comes from job_settings.py next to the band,
+which step 6 wrote when it submitted the job (scripts/frozen_settings.py), not
+from scripts/settings.py. Without that file the job stops at once. Writes
+next to the band:
 
     neb.traj          every image of every NEB step, both stages, for ase gui
                       (ase gui neb.traj@-N: shows the last band of N images)
@@ -33,14 +36,17 @@ import os
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
-import settings
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.constraints import FixAtoms
 from ase.io import read, write
 from pyntaz.neb import (ImageCalculator, analyze_band, plot_band, relax_endpoint,
                         run_neb, verdict)
 from pyntaz.ts_sella import load_mace
+
+WORKER = os.path.basename(__file__)
+settings = None                 # the job_settings.py of the job folder; main() reads it
 
 
 def frozen(atoms, free):
@@ -60,9 +66,11 @@ def lengths(atoms, bonds):
 
 
 def main(band_path):
+    global settings
+    out_dir = os.path.dirname(os.path.abspath(band_path))
+    settings = frozen_settings.read(out_dir, WORKER)   # first: stops when it is missing
     if not os.path.isfile(settings.MACE_MODEL):
         sys.exit("MACE model file not found: " + settings.MACE_MODEL)
-    out_dir = os.path.dirname(os.path.abspath(band_path))
     with open(os.path.join(out_dir, layout.NEB_BAND_INFO)) as handle:
         band = json.load(handle)
     with open(os.path.join(out_dir, layout.NEB_RECORD)) as handle:

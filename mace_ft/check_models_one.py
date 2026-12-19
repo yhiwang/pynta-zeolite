@@ -34,6 +34,10 @@ each model also gets its real error:
 
 A reaction that holds more than one composition gets one mean per
 composition. The models are fine-tuned models: one head, no D3 on top.
+MODEL, ROUND and FRAMEWORK come from job_settings.py in the job folder, which
+mace_ft/03_check_models.py wrote when it submitted the job
+(scripts/frozen_settings.py), not from scripts/settings.py. Without that file
+the job stops at once.
 Needs only ase, mace and pyntaz.harmonic_relax; the repo must be on
 PYTHONPATH (job.sh exports it).
 """
@@ -45,12 +49,14 @@ import sys
 from collections import defaultdict
 
 import _common
+import frozen_settings
 import layout
 import numpy as np
-import settings
 from ase.io import read
 from pyntaz.harmonic_relax import load_mace
 
+WORKER = os.path.basename(__file__)
+settings = None          # the job_settings.py of the job folder; main() reads it
 SITE_ATOMS = {}          # (round, site) -> [Al index, its first-shell O indices]
 
 
@@ -70,6 +76,8 @@ def site_atoms(round_name, site):
 
 
 def main(structures_path, model_paths):
+    global settings
+    settings = frozen_settings.read(os.getcwd(), WORKER)   # first: stops when it is missing
     names = [os.path.splitext(os.path.basename(path))[0] for path in model_paths]
     structures = read(structures_path, ":")
     with_ref = all("REF_energy" in atoms.info and "REF_forces" in atoms.arrays
