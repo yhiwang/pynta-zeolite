@@ -6,11 +6,15 @@ runs/DFT_cell/<FRAMEWORK>/ (step 0 writes the job).
     python relax_cell_one.py start.xyz
 
 start.xyz is the IZA supercell before the Al swap (step 0 writes it). VASP
-runs through ASE in the vasp/ subfolder, with SP_VASP from
-dft/dft_settings.py (plus GPU_VASP_CHANGES when DFT_DEVICE is "gpu") plus
-CELL_RELAX_VASP_CHANGES from settings.py. VASP does the relax itself (ISIF,
-IBRION, NSW, EDIFFG): ASE only writes the inputs, starts VASP and reads the
-last structure back.
+runs through ASE in the vasp/ subfolder, with SP_VASP (plus GPU_VASP_CHANGES
+when DFT_DEVICE is "gpu") plus CELL_RELAX_VASP_CHANGES. VASP does the relax
+itself (ISIF, IBRION, NSW, EDIFFG): ASE only writes the inputs, starts VASP
+and reads the last structure back.
+
+Every setting comes from job_settings.py next to start.xyz, which step 0 wrote
+when it submitted the job (scripts/frozen_settings.py), not from
+scripts/settings.py or dft/dft_settings.py. Without that file the job stops at
+once.
 
 VASP keeps the plane-wave basis of its start cell during a run. So the relax
 is CELL_RELAX_RUNS VASP runs in sequence, each from the structure of the run
@@ -31,7 +35,8 @@ NELM without reaching EDIFF has "scf_converged": false.
 Continuing: a job stopped by the time limit leaves no result.json. When the
 job runs again (step 0 tells how), it starts from vasp/CONTCAR, the last
 structure VASP wrote, and does the runs that are not in progress.json. To add
-runs to a finished relax, raise CELL_RELAX_RUNS and delete result.json first.
+runs to a finished relax, raise CELL_RELAX_RUNS in the job_settings.py of the
+job (step 0 keeps that file) and delete result.json first.
 
 Needs ase and numpy (no MACE, no maze); job.sh loads the VASP module and sets
 ASE_VASP_COMMAND and VASP_PP_PATH.
@@ -42,17 +47,18 @@ import os
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
 import numpy as np
-import settings
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.io import read, write
 from ase.units import GPa
 
 sys.path.insert(0, os.path.join(_common.REPO, "dft"))
-import dft_settings as ds  # noqa: E402
 from vasp_io import read_resort, scf_converged  # noqa: E402
 
+WORKER = os.path.basename(__file__)
+settings = None                 # the job_settings.py of the job folder; main() reads it
 CONTCAR = "CONTCAR"
 
 
@@ -60,9 +66,9 @@ def vasp_calculator(directory):
     """ASE's Vasp with SP_VASP (plus GPU_VASP_CHANGES for the GPU build) plus
     CELL_RELAX_VASP_CHANGES."""
     from ase.calculators.vasp import Vasp
-    params = dict(ds.SP_VASP)
-    if ds.DFT_DEVICE == "gpu":
-        params.update(ds.GPU_VASP_CHANGES)
+    params = dict(settings.SP_VASP)
+    if settings.DFT_DEVICE == "gpu":
+        params.update(settings.GPU_VASP_CHANGES)
     params.update(settings.CELL_RELAX_VASP_CHANGES)
     return Vasp(directory=directory, **params), params
 
@@ -117,7 +123,9 @@ def pressure_kb(stress):
 
 
 def main(start_path):
+    global settings
     out_dir = os.path.dirname(os.path.abspath(start_path))
+    settings = frozen_settings.read(out_dir, WORKER)   # first: stops when it is missing
     vasp_dir = os.path.join(out_dir, layout.CELL_VASP)
     progress_path = os.path.join(out_dir, layout.CELL_PROGRESS)
     relaxed_path = os.path.join(out_dir, layout.CELL_RELAXED)

@@ -12,6 +12,7 @@ own folder, so the two can be compared side by side:
     <RUN_DIR>/TS_sella/<i>_rxn/pair_<k>/<stem>/<start>/start.xyz       copied
     <RUN_DIR>/TS_sella/<i>_rxn/pair_<k>/<stem>/<start>/ts_bonds.json   copied
     <RUN_DIR>/TS_sella/<i>_rxn/pair_<k>/<stem>/<start>/job.sh
+    <RUN_DIR>/TS_sella/<i>_rxn/pair_<k>/<stem>/<start>/job_settings.py   the settings of the job
 
 A "harmonic" start whose step 3 job has not finished (no ts_harmonic.xyz
 yet) is reported as waiting and not submitted; run this again later to pick
@@ -20,9 +21,19 @@ submitted before whose job has not written result.json yet (job.id is in
 their folder; delete the folder to resubmit a failed one). Needs no RMG: the
 reacting bonds come from step 3's ts_bonds.json.
 
-settings.SUBMIT = False writes everything but job submission (dry run).
-Each job runs scripts/ts_sella_one.py from this checkout, so keep it where
-it is until the jobs have started.
+settings.SUBMIT = False writes job.sh but no job_settings.py, and submits
+nothing (dry run). Each job runs scripts/ts_sella_one.py from this checkout,
+so keep it where it is until the jobs have started.
+
+Each job folder also gets job_settings.py (scripts/frozen_settings.py): the
+settings scripts/ts_sella_one.py reads, the MACE model too, as they are in
+scripts/settings.py when the job is submitted. The job reads only that file,
+so an edit of settings.py does not change a job that waits in the queue. This
+script never writes over a job_settings.py: after you delete job.id to submit
+a job again, the job keeps the file. Change a value in the file to run that
+job with another value, or delete the file to get the values of settings.py
+as they are now. A line under the job tells when a kept file is not equal to
+settings.py now.
 """
 
 import os
@@ -31,11 +42,15 @@ import subprocess
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
 import machine
 import settings
 
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ts_sella_one.py")
+WORKER_NAME = os.path.basename(WORKER)
+SOURCES = {"settings": settings}     # what job_settings.py is written from
+SCRIPT = "scripts/" + os.path.basename(__file__)
 STARTS = ("harmonic", "raw")
 
 JOB_TEMPLATE = """#!/bin/bash
@@ -44,19 +59,10 @@ JOB_TEMPLATE = """#!/bin/bash
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
 export PYTHONPATH=%(repo)s:$PYTHONPATH
-# the model this job was submitted with (settings.py reads these)
-export PYNTAZ_JOB_MODEL=%(model)s
-export PYNTAZ_JOB_HEAD=%(head)s
-export PYNTAZ_JOB_D3=%(d3)s
 
 # the env python directly: `conda activate` fails silently in batch jobs
 %(python)s %(worker)s %(xyz)s
 """
-
-# written into every job.sh, so a queued job keeps its model
-MODEL_FIELDS = {"model": settings.MACE_MODEL, "head": settings.MACE_HEAD or "",
-                "d3": "1" if settings.MACE_D3 else "0"}
-
 
 def job_script(name):
     """Text of job.sh for one start; the worker reads start.xyz from the
@@ -65,7 +71,7 @@ def job_script(name):
                                                      settings.SLURM_MEMORY,
                                                      settings.TS_SELLA_SLURM_TIME, name=name),
                            "repo": _common.REPO, "python": machine.PYTHON,
-                           "worker": WORKER, "xyz": layout.TS_START, **MODEL_FIELDS}
+                           "worker": WORKER, "xyz": layout.TS_START}
 
 
 def start_file(config_dir, start):
@@ -87,6 +93,8 @@ for name, path in missing_machine_paths():
     print("%s does not exist: %s" % (name, path))
 if missing_machine_paths():
     sys.exit("fix scripts/settings.py or scripts/machine.py")
+frozen_settings.current(WORKER_NAME, SOURCES)     # stops when the worker would miss a setting
+n_other = 0                     # jobs that keep a job_settings.py with other values
 
 for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FRAMEWORK, settings.SITES):
     run = layout.RunLayout(run_dir)
@@ -146,6 +154,7 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
                 shutil.copy2(bonds_json, os.path.join(job_dir, layout.TS_BONDS_JSON))
                 with open(os.path.join(job_dir, layout.JOB_SCRIPT), "w") as handle:
                     handle.write(job_script("tss%d_%s_%s" % (index, pair[-2:], start[0])))
+                kept = frozen_settings.prepare(job_dir, WORKER_NAME, SOURCES, SCRIPT, settings.SUBMIT)
                 if settings.SUBMIT:
                     result = subprocess.run(["sbatch", "--chdir=" + job_dir, layout.JOB_SCRIPT],
                                             capture_output=True, text=True)
@@ -156,6 +165,9 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
                         handle.write(result.stdout.strip().split()[-1] + "\n")
                 else:
                     print("  would submit   %s" % label)
+                if kept:
+                    n_other += 1
+                    print("      %s" % frozen_settings.kept_note(kept))
                 counts["submit"] += 1
 
         print("  %d %s, %d already done, %d in the queue, %d waiting for step 3, %d guesses skipped"
@@ -168,3 +180,7 @@ for site, run_dir in layout.run_dirs(settings.MODEL, settings.ROUND, settings.FR
           "%d guesses skipped  (%s)"
           % (totals["submit"], "submitted" if settings.SUBMIT else "would be submitted",
              totals["done"], totals["queued"], totals["waiting"], totals["skipped"], run.ts_sella))
+
+if n_other:
+    print("\n%d job(s) keep a %s that is not equal to settings.py now: see the lines above"
+          % (n_other, frozen_settings.FILENAME))

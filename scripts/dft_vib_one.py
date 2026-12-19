@@ -9,9 +9,12 @@ start.xyz is the MACE NEB TS (step 7's ts.xyz) and ts_info.json sits
 next to it (both copied there by step 10). Finite differences with ASE's
 Vibrations (pyntaz.ts_sella.frequency_check): every vibrating atom moves
 +-DFT_VIB_DELTA along x, y and z, one VASP single point each, 6 n + 1 in all.
-VASP runs through ASE with SP_VASP from dft/dft_settings.py (plus
-GPU_VASP_CHANGES when DFT_DEVICE is "gpu") plus DFT_VIB_VASP_CHANGES, in the
-vasp/ subfolder.
+VASP runs through ASE with SP_VASP (plus GPU_VASP_CHANGES when DFT_DEVICE is
+"gpu") plus DFT_VIB_VASP_CHANGES, in the vasp/ subfolder.
+
+Every setting comes from job_settings.py in vib/, which step 11 wrote when it
+submitted the job (scripts/frozen_settings.py), not from scripts/settings.py
+or dft/dft_settings.py. Without that file the job stops at once.
 
 Vibrating atoms (every other atom stays where it is): the list "vib" that
 step 7 wrote into ts_info.json,
@@ -29,15 +32,16 @@ be wrong; the verdict is a rough check of the MACE TS.
 
 Every single point must reach EDIFF. When VASP stops at NELM first, the job
 stops with an error before that displacement goes into the cache: raise nelm
-in DFT_VIB_VASP_CHANGES and rerun step 11 with --resume.
+in DFT_VIB_VASP_CHANGES in the job_settings.py of this job (--resume keeps
+that file) and rerun step 11 with --resume.
 
 Resuming: a job stopped by the time limit (or by the check above) keeps every
 finished displacement in displacements/; step 11 --resume continues with the
 rest (the empty file of the unfinished one is removed first). After a failure
 job.sh deletes the big VASP files (layout.DFT_VIB_BULKY), so the resumed job
 starts without a WAVECAR; after a time-out they stay. The cache is
-only valid for this start.xyz: to redo a finished vibration (other
-settings), delete the whole vib/ folder.
+only valid for this start.xyz and these settings: to redo a finished
+vibration (other settings), delete the whole vib/ folder.
 
 Writes in vib/:
 
@@ -63,14 +67,15 @@ import os
 import sys
 
 import _common  # noqa: F401
+import frozen_settings
 import layout
 import numpy as np
-import settings
 from ase.io import read, write
 from pyntaz.ts_sella import frequency_check
 
-sys.path.insert(0, os.path.join(_common.REPO, "dft"))
-import dft_settings as ds  # noqa: E402
+WORKER = os.path.basename(__file__)
+settings = None                 # the job_settings.py of the job folder; main() reads it
+
 
 def load_json(path):
     with open(path) as handle:
@@ -83,9 +88,9 @@ def vasp_calculator(directory):
     EDIFF, so that displacement is never stored."""
     from ase.calculators.vasp import Vasp
 
-    params = dict(ds.SP_VASP)
-    if ds.DFT_DEVICE == "gpu":
-        params.update(ds.GPU_VASP_CHANGES)
+    params = dict(settings.SP_VASP)
+    if settings.DFT_DEVICE == "gpu":
+        params.update(settings.GPU_VASP_CHANGES)
     params.update(settings.DFT_VIB_VASP_CHANGES)
 
     class CheckedVasp(Vasp):
@@ -94,8 +99,9 @@ def vasp_calculator(directory):
             if not self.converged:
                 raise RuntimeError(
                     "SCF stopped before EDIFF (nelm %s), see %s/OUTCAR: raise nelm in "
-                    "DFT_VIB_VASP_CHANGES, then rerun step 11 with --resume"
-                    % (params.get("nelm"), self.directory))
+                    "DFT_VIB_VASP_CHANGES in the %s of this job, then rerun step 11 "
+                    "with --resume"
+                    % (params.get("nelm"), self.directory, frozen_settings.FILENAME))
 
     return CheckedVasp(directory=directory, **params), params
 
@@ -117,8 +123,10 @@ def vibrating_atoms(info):
 
 
 def main(start_path):
+    global settings
     folder = os.path.dirname(os.path.abspath(start_path))          # quasi_irc/
     out_dir = os.path.join(folder, layout.DFT_VIB_DIR)
+    settings = frozen_settings.read(out_dir, WORKER)   # first: stops when it is missing
     info = load_json(os.path.join(folder, layout.TS_COLLECT_INFO))
     bonds = [(b["indices"][0], b["indices"][1], b["change"]) for b in info["bonds"]]
     names = [b["name"] for b in info["bonds"]]
