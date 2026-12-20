@@ -334,8 +334,8 @@ DFT_VIB_VASP_CHANGES = dict(lwave=True)   # on top of SP_VASP: each displacement
                                 # from the last WAVECAR
 DFT_VIB_KEEP_WAVECAR = False    # False: job.sh deletes WAVECAR and the other big VASP files
                                 # after every job, finished or failed (not after a time-out)
-DFT_VIB_LANES = 4               # at most this many running at once (None: no limit)
-DFT_VIB_SLURM_TIME = "48:00:00"   # a job that runs out continues with --resume
+DFT_VIB_LANES = None            # at most this many running at once (None: no limit)
+DFT_VIB_SLURM_TIME = "06:00:00"   # a job that runs out continues with --resume
 
 # --------------------------------------------------------------------------
 # step 12: DFT quasi-IRC of the TSs with a step 11 result. The TS is pushed
