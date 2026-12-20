@@ -34,12 +34,14 @@ WORKERS = {                     # worker -> its file
     "neb_one.py": "scripts/neb_one.py",
     "dft_sella_one.py": "scripts/dft_sella_one.py",
     "dft_vib_one.py": "scripts/dft_vib_one.py",
+    "dft_irc_one.py": "scripts/dft_irc_one.py",
     "check_models_one.py": "mace_ft/check_models_one.py",
 }
 SUBMIT_SCRIPTS = ("scripts/00_build_framework.py", "scripts/03_submit_harmonic.py",
                   "scripts/04_submit_ts_sella.py", "scripts/05_submit_collect_neb.py",
                   "scripts/06_submit_neb.py", "scripts/09_submit_dft_sella.py",
-                  "scripts/11_submit_dft_vib.py", "mace_ft/03_check_models.py",
+                  "scripts/11_submit_dft_vib.py", "scripts/12_submit_dft_irc.py",
+                  "mace_ft/03_check_models.py",
                   "tests/harmonic_rule/submit.py")
 SETTINGS_MODULES = ("settings", "dft_settings", "ft_settings", "machine")
 
@@ -84,7 +86,8 @@ def fake_modules(**changes):
         DFT_SELLA_INTERNAL=False, DFT_SELLA_OPTIONS={"rho_inc": 1.5, "eta": 5e-3},
         DFT_SELLA_VASP_CHANGES={"lwave": True}, DFT_SELLA_KEEP_WAVECAR=False,
         DFT_VIB_DELTA=0.02, DFT_VIB_IMAG_CUTOFF=50.0, DFT_VIB_VASP_CHANGES={"lwave": True},
-        DFT_VIB_KEEP_WAVECAR=False, DFT_DEVICE="gpu",
+        DFT_VIB_KEEP_WAVECAR=False, DFT_IRC_PUSH=0.2, DFT_IRC_FMAX=0.05, DFT_IRC_STEPS=300,
+        DFT_IRC_VASP_CHANGES={"lwave": True}, DFT_IRC_KEEP_WAVECAR=False, DFT_DEVICE="gpu",
         SP_VASP={"xc": "rpbe", "ivdw": 12, "encut": 400, "prec": "Normal", "ediff": 1e-6,
                  "ismear": 0, "sigma": 0.05, "nelm": 200, "lwave": False,
                  "kpts": (1, 1, 1), "gamma": True},
