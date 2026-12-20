@@ -17,6 +17,7 @@ Module map, in workflow order:
     ts_graph     TSGraph + PairSweep: TS guesses from the reaction graph (step 1)
     harmonic_relax  staged spring pre-relax of one TS guess with MACE (step 3)
     ts_sella     Sella saddle search + frequency check of one TS start  (step 4)
+    quasi_irc    push a TS along its first mode, relax both sides, check the ends (step 12)
     connectivity structure vs adjacency list: check a map, find the maps (any step)
 
 Every numeric default lives next to the function that uses it, as a

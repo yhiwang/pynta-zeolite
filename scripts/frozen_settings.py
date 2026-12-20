@@ -74,6 +74,10 @@ NEEDS = {
         "settings": ("DFT_VIB_DELTA", "DFT_VIB_IMAG_CUTOFF", "DFT_VIB_VASP_CHANGES",
                      "DFT_VIB_KEEP_WAVECAR"),
         "dft_settings": _VASP},
+    "dft_irc_one.py": {                                             # step 12
+        "settings": ("DFT_IRC_PUSH", "DFT_IRC_FMAX", "DFT_IRC_STEPS", "DFT_IRC_VASP_CHANGES",
+                     "DFT_IRC_KEEP_WAVECAR", "TS_HARMONIC_BOND_CUTOFF"),
+        "dft_settings": _VASP},
     "check_models_one.py": {                                        # mace_ft/03
         "settings": ("MODEL", "ROUND", "FRAMEWORK")},
 }
@@ -194,7 +198,7 @@ def read(folder, worker):
         sys.exit("no %s in %s\nA job reads its settings only from that file. The submit "
                  "script of the step writes it; a job that was submitted before this rule "
                  "has none. Submit the job again with the submit script (--resume in "
-                 "steps 9 and 11)." % (FILENAME, os.path.abspath(folder)))
+                 "steps 9, 11 and 12)." % (FILENAME, os.path.abspath(folder)))
     values = parse(path)
     wanted = names(worker)
     missing = [name for name in wanted if name not in values]

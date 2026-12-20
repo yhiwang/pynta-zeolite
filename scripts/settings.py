@@ -336,3 +336,26 @@ DFT_VIB_KEEP_WAVECAR = False    # False: job.sh deletes WAVECAR and the other bi
                                 # after every job, finished or failed (not after a time-out)
 DFT_VIB_LANES = 4               # at most this many running at once (None: no limit)
 DFT_VIB_SLURM_TIME = "48:00:00"   # a job that runs out continues with --resume
+
+# --------------------------------------------------------------------------
+# step 12: DFT quasi-IRC of the TSs with a step 11 result. The TS is pushed
+# along the first mode of step 11 to both sides and each side is relaxed
+# (two SLURM jobs per TS, in quasi_irc/irc/forward/ and quasi_irc/irc/reverse/;
+# DFT_DEVICE, module, POTCARs, account, partition, cores and memory as in
+# step 9)
+# --------------------------------------------------------------------------
+
+DFT_IRC_VERDICTS = ("first_order", "higher_order")   # step 11 verdicts that get an IRC
+                                # (a "minimum" has no mode to push along)
+DFT_IRC_MODE_MIN = TS_SELLA_MODE_MIN   # the first mode must stretch a reacting bond by at
+                                # least this (mode of unit length), as in step 4; a TS
+                                # below it gets no IRC
+DFT_IRC_PUSH = 0.2              # A, the push along the mode: the atom that moves most moves
+                                # this far, every other atom less, in proportion
+DFT_IRC_FMAX = 0.05             # eV/A, converged when every free atom is below this
+DFT_IRC_STEPS = 300             # BFGS steps at most, all resumed parts together
+DFT_IRC_VASP_CHANGES = dict(lwave=True)   # on top of SP_VASP: reuse WAVECAR each step
+DFT_IRC_KEEP_WAVECAR = False    # False: job.sh deletes WAVECAR and the other big VASP files
+                                # after every job, finished or failed (not after a time-out)
+DFT_IRC_LANES = 8               # at most this many running at once (None: no limit)
+DFT_IRC_SLURM_TIME = "12:00:00"   # a job that runs out continues with --resume

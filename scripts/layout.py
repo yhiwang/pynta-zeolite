@@ -121,6 +121,15 @@ DFT_VIB_MODE = "mode.xyz"             # quasi_irc/vib/: start.xyz + the first mo
 DFT_VIB_BULKY = ("WAVECAR", "CHG", "CHGCAR", "vasprun.xml", "vaspout.h5", "DOSCAR",
                  "EIGENVAL", "PROCAR", "XDATCAR", "PCDAT")   # quasi_irc/vib/vasp/: the big VASP files,
                                        # deleted after every job unless settings.DFT_VIB_KEEP_WAVECAR
+DFT_IRC_DIR = "irc"                   # DFT_TS/.../<stem>/quasi_irc/irc/<side>/: one step 12 job runs in each side folder
+DFT_IRC_SIDES = ("forward", "reverse")   # quasi_irc/irc/forward/: the push toward the final state; reverse/: the other side
+DFT_IRC_TRAJECTORY = "relax.traj"     # quasi_irc/irc/<side>/: every BFGS step, DFT energy + forces (relax.<k>.traj: earlier parts)
+DFT_IRC_LOG = "relax.log"             # quasi_irc/irc/<side>/: the BFGS log
+DFT_IRC_PROGRESS = "progress.json"    # quasi_irc/irc/<side>/: steps so far + the geometry of the last step
+DFT_IRC_STRUCTURE = "end.xyz"         # quasi_irc/irc/<side>/: where the relax stopped, DFT energy + forces
+DFT_IRC_VASP = "vasp"                 # quasi_irc/irc/<side>/vasp/: VASP's files, WAVECAR between steps
+DFT_IRC_BULKY = DFT_VIB_BULKY         # quasi_irc/irc/<side>/vasp/: the big VASP files, deleted after every job
+                                      # unless settings.DFT_IRC_KEEP_WAVECAR
 DFT_CELL = "DFT_cell"                 # runs/DFT_cell/<FRAMEWORK>/: the DFT relax of the pure-silica supercell, one copy for all runs (step 0)
 CELL_START = "start.xyz"              # DFT_cell/<FRAMEWORK>/: the pure-silica supercell with the IZA cell and positions (step 0)
 CELL_VASP = "vasp"                    # DFT_cell/<FRAMEWORK>/vasp/: VASP's files; CONTCAR is where a stopped job continues

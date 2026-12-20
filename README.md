@@ -133,13 +133,15 @@ pynta-zeolite/
 │   ├── ts_graph.py       TS guesses from the merged reaction graph     (step 1)
 │   ├── harmonic_relax.py staged MACE relax with springs; TS, initial, final  (step 3)
 │   ├── ts_sella.py       Sella saddle search, frequency check, verdict (step 4)
+│   ├── quasi_irc.py      push along the first mode, relax, end check, verdict (step 12)
 │   └── geometry.py       neighbor lists, framework/adsorbate split, clashes, RMSD
 ├── scripts/              one script per step, run in order
 │   ├── settings.py       EVERY setting for a run: framework, sites, thresholds, model, SLURM
 │   ├── layout.py         the only file that knows the run-directory layout
-│   ├── 00_build_framework.py ... 11_submit_dft_vib.py
+│   ├── 00_build_framework.py ... 12_submit_dft_irc.py
 │   └── workers and helpers: relax_cell_one.py, harmonic_one.py, ts_sella_one.py,
-│                neb_one.py, dft_sella_one.py, dft_vib_one.py (run inside SLURM jobs),
+│                neb_one.py, dft_sella_one.py, dft_vib_one.py, dft_irc_one.py (run inside
+│                SLURM jobs),
 │                machine.py, archive_round.py
 ├── analysis/             plots and tables from a run; read-only, safe to rerun
 │   ├── plot_pair_counts.py       site x site TS guess counts after step 2
