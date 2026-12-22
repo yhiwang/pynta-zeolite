@@ -148,7 +148,7 @@ pynta-zeolite/
 │   ├── summarize_endpoints.py    endpoint_summary.csv + .png from step 3
 │   ├── summarize_ts.py           ts_summary.csv + .png from step 4
 │   ├── plot_mace_dft_energy.py   MACE vs DFT energies for DFT_sp/
-│   ├── dft_irc_table.py          dft_irc_table.csv + .png from step 12: end states, verdict, barrier
+│   ├── dft_irc_table.py          dft_irc_table.csv + one .png per reaction from step 12: energy and verdict of IS, TS, FS; Ea, dE_rxn
 │   ├── compare_runs.py           diff two run dirs after a code change
 │   └── plotting.py, ts_summary.py, endpoint_summary.py   code the scripts above use
 ├── dft/                  VASP single points -> MACE training set; settings in dft_settings.py

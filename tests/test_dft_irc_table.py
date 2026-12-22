@@ -42,21 +42,17 @@ def structure(x_h=0.0):
                                     [6.3 + x_h, 5.0, 5.0]], cell=[15.0, 15.0, 15.0], pbc=True)
 
 
-def end(state, energy, converged=True, pushed=E_TS - 0.05, other=()):
-    return {"state": state, "converged": converged, "fmax": 0.03 if converged else 0.2,
-            "n_steps": 40 if converged else 300, "energy": energy, "energy_pushed": pushed,
-            "rmsd_adsorbate": 0.5,
-            "bonds": [{"name": "break *1-*3", "change": "break", "indices": [0, 3], "ts": 1.3,
-                       "end": 1.0 if state == "initial" else 2.2, "bonded": state == "initial"}],
-            "other_bonds": [list(bond) for bond in other]}
+def end(state, energy, converged=True):
+    """The part of a step 12 result.json that the table reads."""
+    return {"state": state, "converged": converged, "energy": energy}
 
 
 def make_ts(dft_ts, ident, forward=None, reverse=None, job_ids=(), sp_ts=E_TS, sp_ts_shift=0.0,
-            sp_initial=E_TS - 0.6, vib="first_order", stretch=0.6):
+            vib="first_order", stretch=0.6, oxygens="0 1"):
     """One TS folder; returns its ts_collected.csv row. ``forward`` and
     ``reverse`` are result.json dicts (None: no result), ``job_ids`` the sides
-    with a job.id, ``sp_ts`` / ``sp_initial`` the step 8 energies (None: no
-    single point), ``sp_ts_shift`` moves the H of sp/ts away from start.xyz."""
+    with a job.id, ``sp_ts`` the step 8 energy (None: no single point),
+    ``sp_ts_shift`` moves the H of sp/ts away from start.xyz."""
     ts_dir = os.path.join(dft_ts, ident)
     quasi = os.path.join(ts_dir, layout.QUASI_IRC_DIR)
     os.makedirs(os.path.join(quasi, layout.DFT_VIB_DIR))
@@ -73,17 +69,15 @@ def make_ts(dft_ts, ident, forward=None, reverse=None, job_ids=(), sp_ts=E_TS, s
         if result is not None:
             with open(os.path.join(job_dir, layout.TS_SELLA_RESULT), "w") as handle:
                 json.dump(result, handle)
-    for state, energy, shift in (("ts", sp_ts, sp_ts_shift), ("initial", sp_initial, -0.3)):
-        if energy is None:
-            continue
-        sp_dir = os.path.join(ts_dir, layout.TS_SP_DIR, state)
+    if sp_ts is not None:
+        sp_dir = os.path.join(ts_dir, layout.TS_SP_DIR, "ts")
         os.makedirs(sp_dir)
-        write(os.path.join(sp_dir, layout.DFT_CONFIG), structure(shift), format="extxyz")
+        write(os.path.join(sp_dir, layout.DFT_CONFIG), structure(sp_ts_shift), format="extxyz")
         with open(os.path.join(sp_dir, ENERGY_FILE), "w") as handle:
-            handle.write(repr(energy))
+            handle.write(repr(sp_ts))
     site, reaction, pair, stem = ident.split("/")
     return {"id": ident, "site": site, "reaction": reaction.split("_")[0],
-            "reaction_name": "A <=> B", "pair": pair, "stem": stem, "oxygens": "0 1"}
+            "reaction_name": "A <=> B", "pair": pair, "stem": stem, "oxygens": oxygens}
 
 
 def collect(**kwargs):
@@ -95,113 +89,109 @@ def close(a, b):
     return abs(a - b) < 1e-9
 
 
-def test_connected_gets_a_barrier():
+def test_three_good_states_give_the_barrier():
     e = collect(forward=end("final", E_TS - 0.3), reverse=end("initial", E_TS - 0.8))
-    assert e["verdict"] == "connected" and e["swapped"] is False and e["note"] == ""
-    assert close(e["Ea_fwd"], 0.8) and close(e["Ea_rev"], 0.3) and close(e["dE_rxn"], 0.5)
-    assert close(e["E_ts"], E_TS) and close(e["Ea_fwd_sp"], 0.6)
-    assert close(e["forward_dE_pushed"], -0.05) and close(e["reverse_dE_pushed"], -0.05)
-    assert e["reverse_state"] == "initial" and e["reverse_steps"] == 40
-    assert e["reverse_bonds"] == "break *1-*3 1.000 bonded"
-    assert e["vib_verdict"] == "first_order"
+    assert (e["IS_verdict"], e["TS_verdict"], e["FS_verdict"]) == ("ok", "first-order", "ok")
+    assert close(e["E_IS"], E_TS - 0.8) and close(e["E_TS"], E_TS) and close(e["E_FS"], E_TS - 0.3)
+    assert close(e["Ea"], 0.8) and close(e["dE_rxn"], 0.5) and e["note"] == ""
+    e = collect(forward=end("final", E_TS - 0.3), reverse=end("initial", E_TS - 0.8),
+                vib="higher_order")
+    assert e["TS_verdict"] == "higher-order" and close(e["Ea"], 0.8)
 
 
-def test_ends_go_by_their_state_not_by_the_folder():
-    e = collect(forward=end("initial", E_TS - 0.8), reverse=end("final", E_TS - 0.3),
-                sp_initial=None)
-    assert e["verdict"] == "connected" and e["swapped"] is True
-    assert close(e["Ea_fwd"], 0.8) and close(e["Ea_rev"], 0.3)
-    assert "swapped" in e["note"] and "no sp/initial" in e["note"] and e["Ea_fwd_sp"] is None
+def test_states_go_by_the_check_not_by_the_folder():
+    e = collect(forward=end("initial", E_TS - 0.8), reverse=end("final", E_TS - 0.3))
+    assert e["IS_verdict"] == "ok" and e["FS_verdict"] == "ok"
+    assert close(e["E_IS"], E_TS - 0.8) and close(e["E_FS"], E_TS - 0.3)
+    assert close(e["Ea"], 0.8) and close(e["dE_rxn"], 0.5)
 
 
-def test_other_verdicts_get_no_barrier():
-    for forward, reverse, verdict in (
-            (end("initial", E_TS - 0.3), end("initial", E_TS - 0.8), "same_side"),
-            (end("other", E_TS - 0.3, other=[(2, 3, "formed")]), end("initial", E_TS - 0.8),
-             "other_state"),
+def test_a_state_that_is_not_ok_gives_no_barrier():
+    for forward, reverse, verdicts in (
+            (end("initial", E_TS - 0.3), end("initial", E_TS - 0.8), ("ok", "not found")),
+            (end("final", E_TS - 0.3), end("final", E_TS - 0.8), ("not found", "ok")),
+            (end("other", E_TS - 0.3), end("initial", E_TS - 0.8), ("ok", "not found")),
             (end("final", E_TS - 0.3, converged=False), end("initial", E_TS - 0.8),
-             "not_converged")):
-        e = collect(forward=forward, reverse=reverse)
-        assert e["verdict"] == verdict
-        assert all(e[name] is None for name in ("Ea_fwd", "Ea_rev", "dE_rxn", "E_initial_end",
-                                                "E_final_end", "swapped"))
-        assert close(e["forward_dE_pushed"], -0.05)         # the top check needs no verdict
-    assert e["forward_converged"] is False and e["forward_steps"] == 300
-    e = collect(forward=end("other", E_TS - 0.3, other=[(2, 3, "formed")]),
-                reverse=end("initial", E_TS - 0.8))
-    assert e["forward_other_bonds"] == "Si2-H3 formed"
+             ("ok", "not converged")),
+            (end("final", E_TS - 0.3), end("initial", E_TS - 0.8, converged=False),
+             ("not converged", "ok")),
+            (None, end("initial", E_TS - 0.8), ("ok", "unfinished")),
+            (None, end("final", E_TS - 0.3), ("unfinished", "ok")),
+            (None, end("other", E_TS - 0.3), ("unfinished", "unfinished")),
+            (None, None, ("unfinished", "unfinished"))):
+        e = collect(forward=forward, reverse=reverse, job_ids=layout.DFT_IRC_SIDES)
+        assert (e["IS_verdict"], e["FS_verdict"]) == verdicts, verdicts
+        assert e["Ea"] is None and e["dE_rxn"] is None
+        assert close(e["E_TS"], E_TS)                       # the TS energy does not need the ends
+    e = collect(forward=end("initial", E_TS - 0.3), reverse=end("initial", E_TS - 0.8))
+    assert close(e["E_IS"], E_TS - 0.8) and e["E_FS"] is None      # both initial: the reverse end
+    e = collect(forward=end("final", E_TS - 0.3), reverse=end("final", E_TS - 0.8))
+    assert close(e["E_FS"], E_TS - 0.3) and e["E_IS"] is None      # both final: the forward end
+    e = collect(forward=end("final", E_TS - 0.3, converged=False), reverse=end("initial", -1.0))
+    assert close(e["E_FS"], E_TS - 0.3)                     # the energy shows, the verdict warns
 
 
 def test_no_ts_energy():
     ends = dict(forward=end("final", E_TS - 0.3), reverse=end("initial", E_TS - 0.8))
     e = collect(sp_ts=None, **ends)                         # step 8 did not run for this TS
-    assert e["verdict"] == "connected" and close(e["dE_rxn"], 0.5)
-    assert e["E_ts"] is None and e["Ea_fwd"] is None and e["forward_dE_pushed"] is None
-    assert e["note"] == "no sp/ts: no E_ts"
+    assert e["E_TS"] is None and e["Ea"] is None and close(e["dE_rxn"], 0.5)
+    assert e["note"] == "no sp/ts: no E_TS" and e["TS_verdict"] == "first-order"
     e = collect(sp_ts_shift=0.01, **ends)                   # sp/ts of another structure
-    assert e["E_ts"] is None and e["Ea_fwd"] is None and close(e["dE_rxn"], 0.5)
+    assert e["E_TS"] is None and e["Ea"] is None and close(e["dE_rxn"], 0.5)
     assert "is not the structure of" in e["note"]
-    assert close(e["Ea_fwd_sp"], 0.6)                       # step 8 against step 8 still holds
 
 
-def test_pushed_above_the_ts_is_noted():
-    e = collect(forward=end("final", E_TS - 0.3, pushed=E_TS + 0.02),
-                reverse=end("initial", E_TS - 0.8))
-    assert close(e["forward_dE_pushed"], 0.02)
-    assert e["note"] == "forward: the pushed structure is 0.020 eV above the TS"
-
-
-def test_unfinished_and_no_irc():
-    e = collect(reverse=end("initial", E_TS - 0.8), job_ids=("forward",))
-    assert e["verdict"] == "unfinished" and e["note"] == "forward: job.id, no result.json"
-    assert e["reverse_state"] == "initial" and e["forward_state"] is None
-    e = collect()                                           # step 12 would submit it
-    assert e["verdict"] == "unfinished"
-    assert e["note"] == "forward: no job.id; reverse: no job.id"
-    e = collect(vib="minimum")
-    assert e["verdict"] == "no IRC" and e["note"] == "step 11 verdict minimum"
-    e = collect(stretch=0.1)
-    assert e["verdict"] == "no IRC" and e["note"].startswith("wrong mode")
+def test_a_ts_with_no_step_12_job_is_not_a_row():
+    assert collect(vib="minimum") == "step 11 verdict minimum"
+    assert collect(stretch=0.1) == "wrong mode"
+    assert collect() == "not submitted"                     # step 12 would give it a job
     e = collect(vib="minimum", forward=end("final", E_TS - 0.3),
                 reverse=end("initial", E_TS - 0.8))         # results on disk are shown
-    assert e["verdict"] == "connected"
+    assert e["TS_verdict"] == "minimum" and close(e["Ea"], 0.8)
 
 
-def test_cell_shows_the_best_verdict_then_the_lowest_barrier():
-    def entry(order, verdict, ea=None):
-        return {"verdict": verdict, "Ea_fwd": ea, "order": order}
-    members = [entry(0, "no IRC"), entry(1, "same_side"), entry(2, "connected"),
-               entry(3, "connected", 0.9), entry(4, "connected", 0.4), entry(5, "connected"),
-               entry(6, "unfinished"), entry(7, "other_state"), entry(8, "not_converged")]
-    assert [e["order"] for e in sorted(members, key=table.cell_rank)] == [4, 3, 2, 5, 1, 7, 8, 6, 0]
-
-
-def test_csv_and_image_are_written():
+def test_rows_csv_and_png():
     with tempfile.TemporaryDirectory() as dft_ts:
-        rows = [make_ts(dft_ts, "T1/0_rxn/pair_00/a", forward=end("final", E_TS - 0.3),
+        good = dict(forward=end("final", E_TS - 0.3), reverse=end("initial", E_TS - 0.8))
+        rows = [make_ts(dft_ts, "T2/0_rxn/pair_00/a", **good),
+                make_ts(dft_ts, "T1/0_rxn/pair_01/b", oxygens="1 0", sp_ts=None, **good),
+                make_ts(dft_ts, "T1/0_rxn/pair_00/b", **good),
+                make_ts(dft_ts, "T1/0_rxn/pair_00/a", forward=end("initial", E_TS - 0.3),
                         reverse=end("initial", E_TS - 0.8)),
-                make_ts(dft_ts, "T1/0_rxn/pair_00/b", vib="minimum", sp_ts=None),
-                make_ts(dft_ts, "T2/1_rxn/pair_01/a", forward=end("initial", E_TS - 0.3),
-                        reverse=end("initial", E_TS - 0.3), sp_ts=None)]
-        entries = [table.collect(row, order, dft_ts) for order, row in enumerate(rows)]
+                make_ts(dft_ts, "T1/0_rxn/pair_00/c", vib="minimum"),
+                make_ts(dft_ts, "T1/1_rxn/pair_00/a", stretch=0.1)]
+        entries, skipped, names = table.collect_all(rows, dft_ts)
+        # site, then O pair, then the order of ts_collected.csv; no TS is left out as a duplicate
+        assert [e["id"] for e in entries] == [rows[2]["id"], rows[3]["id"], rows[1]["id"],
+                                              rows[0]["id"]]
+        assert dict(skipped[0]) == {"step 11 verdict minimum": 1}
+        assert dict(skipped[1]) == {"wrong mode": 1} and names == {0: "A <=> B", 1: "A <=> B"}
+        assert table.skipped_text(skipped[0]) == "1 TS (1 step 11 verdict minimum)"
+
         table.write_csv(entries, os.path.join(dft_ts, table.OUT_CSV))
         with open(os.path.join(dft_ts, table.OUT_CSV)) as handle:
             written = list(csv.DictReader(handle))
-        assert list(written[0]) == table.COLUMNS and len(written) == 3
-        assert written[0]["Ea_fwd"] == "0.8000" and written[0]["swapped"] == "no"
-        assert written[0]["E_ts"] == "-100.000000" and written[0]["reverse_converged"] == "yes"
-        assert written[1]["verdict"] == "no IRC" and written[1]["Ea_fwd"] == ""
-        assert written[2]["verdict"] == "same_side" and written[2]["swapped"] == ""
+        assert list(written[0]) == table.COLUMNS and len(written) == 4
+        assert written[0]["E_IS"] == "-100.800000" and written[0]["IS_verdict"] == "ok"
+        assert written[0]["Ea"] == "0.8000" and written[0]["dE_rxn"] == "0.5000"
+        assert written[1]["FS_verdict"] == "not found" and written[1]["E_FS"] == ""
+        assert written[1]["Ea"] == "" and written[1]["dE_rxn"] == ""
+        assert written[2]["E_TS"] == "" and written[2]["note"] == "no sp/ts: no E_TS"
 
-        panels = table.build_panels(entries)
-        assert [panel["site"] for panel in panels] == ["T1", "T2"]
-        assert [e["id"] for e in panels[0]["cells"][(0, (0, 1))]] == [rows[0]["id"], rows[1]["id"]]
-        assert table.cell_words(entries[0]) == ("0.80", "ini · fin")
-        assert table.cell_words(entries[1]) == ("no IRC", None)
-        assert table.cell_words(entries[2]) == (None, "ini · ini")
-        out = os.path.join(dft_ts, table.OUT_PNG)
-        table.draw(panels, [0, 1], {0: "A <=> B", 1: "A <=> B"}, dft_ts, out)
+        cells, new_site = table.table_cells(entries)
+        minus, dash = "\u2212", "\u2013"
+        assert cells[0][0] == ["R0", "T1", "O0" + dash + "O1", "b", minus + "100.800",
+                               minus + "100.000", minus + "100.300", "0.80", "0.50"]
+        assert cells[0][1] == ["", "", "", "", "ok", "first-order", "ok", "", ""]
+        assert cells[1][0][:4] == ["", "", "", "a"]          # same site and O pair: not repeated
+        assert cells[1][0][6:] == [dash, dash, dash] and cells[1][1][6] == "not found"
+        assert cells[2][0][:4] == ["", "", "O1" + dash + "O0", "b"]
+        assert cells[3][0][:3] == ["", "T2", "O0" + dash + "O1"] and new_site == [3]
+
+        out = os.path.join(dft_ts, table.OUT_PNG % 0)
+        table.draw(0, names[0], entries, skipped[0], out)
         assert os.path.getsize(out) > 0
+        table.print_summary(entries, skipped, names)
 
 
 if __name__ == "__main__":
